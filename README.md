@@ -39,6 +39,7 @@ The first provider is Gemini, but Marielle's identity is deliberately independen
 - transcript text selection enabled for normal multi-message copy workflows
 - pending assistant replies show “Marielle is thinking…” inside the Marielle message instead of in the composer status area; the line is italic/muted and the three dots animate until streaming begins
 - model-aware context meter shows current Gemini input tokens against the selected model's reported input-token limit, using Gemini's countTokens API; warning begins at 70% and critical at 85%
+- narrow-width layout keeps the chat pane visible even when the persisted sidebar state is collapsed
 - chat typography inherits RemoteHand's configured Interface font and size; code remains monospace
 - RemoteHand theme integration
 - Vault lock redaction
