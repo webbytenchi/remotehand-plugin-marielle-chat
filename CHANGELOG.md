@@ -15,6 +15,7 @@ All notable changes to RemoteHand Marielle Chat are documented here.
 - Permission-gated typed module jobs for shell execution, local date/time, HTTP GET, and module-scoped Vault memory.
 - Module settings UI with permission review before enabling.
 - Dynamic pending-reply activity indicator that shows when Marielle is using a backend module, with safe host-controlled labels for memory, shell, network, and local-tool activity.
+- Persistent reply timing metadata: muted total response time beside reply actions, plus cumulative per-module elapsed time in module-usage tooltips.
 - Persistent module storage under RemoteHand data rather than inside the replaceable Marielle plugin directory.
 - v0.2.0 Module API specification in `docs/V0.2.0-SPEC.md`.
 
