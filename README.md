@@ -17,6 +17,7 @@ The first provider is Gemini, but Marielle's identity is deliberately independen
 - optional user-editable instructions layered on top of the Marielle identity
 - Gemini as the first provider
 - Gemini API key stored in RemoteHand Vault
+- first-run setup prompts for the Gemini API key after Vault access and keeps setup visible until Gemini models can be loaded
 - dynamic Gemini model discovery and model selector
 - streamed Gemini responses
 - encrypted local conversation history in RemoteHand Vault
