@@ -7,58 +7,289 @@
 <style>
 *{box-sizing:border-box}:root{color-scheme:dark}html,body{height:100%;margin:0}
 body{font:var(--remotehand-ui-font-size,14px)/1.45 var(--remotehand-ui-font-family,system-ui,sans-serif);background:var(--remotehand-background,#0f141a);color:var(--remotehand-text,#e7edf4);overflow:hidden}
-button,input,select,textarea{font:inherit;color:inherit}input,select,textarea{border:1px solid var(--remotehand-border,#3d4a58);background:var(--remotehand-input-background,#0e141a);border-radius:7px;outline:0}button{border:1px solid var(--remotehand-border,#3d4a58);background:var(--remotehand-button-background,#232c37);color:var(--remotehand-text,#eef3f8);border-radius:7px;padding:6px 10px;cursor:pointer}button:hover:not(:disabled){background:var(--remotehand-button-hover,#2a3542)}button:disabled{opacity:.45;cursor:default}
-.app{height:100%;min-height:0;display:grid;grid-template-columns:240px minmax(0,1fr);overflow:hidden}.sidebar{border-right:1px solid var(--remotehand-border,#303a46);background:var(--remotehand-surface,#121820);display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
-.brand{height:58px;display:flex;align-items:center;gap:10px;padding:0 14px;border-bottom:1px solid var(--remotehand-border,#303a46)}.brand-mark{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--remotehand-accent-surface,#263d5d);border:1px solid var(--remotehand-accent-border,#4f78a8);font-weight:700}.brand-title{font-weight:700;font-size:15px}.brand-sub{color:var(--remotehand-muted-text,#9aa8b8);font-size:11px}
-.new-chat{margin:12px;padding:9px 11px;border-radius:8px;background:var(--remotehand-button-background,#202833)}.history-label{padding:2px 14px 7px;color:var(--remotehand-muted-text,#9aa8b8);font-size:11px;text-transform:uppercase;letter-spacing:.08em}.chat-list{min-height:0;overflow:auto;padding:0 8px 12px}
-.chat-row{width:100%;text-align:left;border:0;background:transparent;border-radius:7px;padding:9px;margin:1px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--remotehand-muted-text,#aeb9c5)}.chat-row:hover{background:var(--remotehand-surface-raised,#1b232d);color:var(--remotehand-text,#edf3f8)}.chat-row.active{background:var(--remotehand-accent-surface,#203653);color:var(--remotehand-text,#fff)}
-.sidebar-foot{margin-top:auto;border-top:1px solid var(--remotehand-border,#303a46);padding:9px}.side-action{width:100%;border:0;background:transparent;text-align:left;padding:8px 9px;border-radius:7px;color:var(--remotehand-muted-text,#aeb9c5)}
-.main{min-width:0;min-height:0;height:100%;overflow:hidden;display:grid;grid-template-rows:58px minmax(0,1fr) auto;background:var(--remotehand-background,#0f141a)}.header{display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--remotehand-border,#303a46);background:var(--remotehand-surface,#121820)}.header-title{font-weight:650;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.model-wrap{margin-left:auto;display:flex;align-items:center;gap:7px}.model-wrap label{color:var(--remotehand-muted-text,#9aa8b8);font-size:12px}.model-wrap select{max-width:260px;height:32px;border-radius:7px;padding:0 8px}
-.messages{min-height:0;overflow:auto;padding:28px max(22px,calc((100% - 860px)/2))}.empty{min-height:100%;display:grid;place-items:center;text-align:center;color:var(--remotehand-muted-text,#9aa8b8)}.empty-card{max-width:520px;padding:32px}.empty-card .orb{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;margin:0 auto 16px;background:var(--remotehand-accent-surface,#223a59);border:1px solid var(--remotehand-accent-border,#557eae);font-size:23px;font-weight:700}.empty-card h2{margin:0 0 8px;color:var(--remotehand-text,#edf3f8)}
-.message{display:grid;grid-template-columns:34px minmax(0,1fr);gap:11px;margin:0 0 22px}.avatar{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;border:1px solid var(--remotehand-border,#394452);background:var(--remotehand-surface-raised,#1b232d)}.message.assistant .avatar{background:var(--remotehand-accent-surface,#223a59);border-color:var(--remotehand-accent-border,#557eae)}.message-body{min-width:0;padding-top:3px}.message-role{font-size:12px;font-weight:650;margin-bottom:5px;color:var(--remotehand-muted-text,#9aa8b8)}.message-text{white-space:pre-wrap;word-break:break-word}
-.message-text h1,.message-text h2,.message-text h3{line-height:1.25;margin:14px 0 7px}.message-text p{margin:0 0 10px}.message-text ul,.message-text ol{margin:6px 0 10px 22px;padding:0}.message-text blockquote{margin:8px 0;padding:4px 0 4px 12px;border-left:3px solid var(--remotehand-accent-border,#557eae);color:var(--remotehand-muted-text,#b4bec9)}.message-text code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;background:var(--remotehand-surface-raised,#1b232d);border:1px solid var(--remotehand-border,#303a46);border-radius:4px;padding:1px 4px}.message-text pre{overflow:auto;background:var(--remotehand-surface,#121820);border:1px solid var(--remotehand-border,#303a46);border-radius:8px;padding:12px}.message-text pre code{border:0;padding:0;background:transparent}
+[hidden]{display:none!important}
+button,input,select,textarea{font:inherit;color:inherit}
+input,select,textarea{border:1px solid var(--remotehand-border,#3d4a58);background:var(--remotehand-input-background,#0e141a);border-radius:7px;outline:0}
+button{border:1px solid var(--remotehand-border,#3d4a58);background:var(--remotehand-button-background,#232c37);color:var(--remotehand-text,#eef3f8);border-radius:7px;padding:6px 10px;cursor:pointer}
+button:hover:not(:disabled){background:var(--remotehand-button-hover,#2a3542)}button:disabled{opacity:.45;cursor:default}
+.app{height:100%;min-height:0;display:grid;grid-template-columns:240px minmax(0,1fr);overflow:hidden}
+.sidebar{border-right:1px solid var(--remotehand-border,#303a46);background:var(--remotehand-surface,#121820);display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
+.brand{height:58px;display:flex;align-items:center;gap:10px;padding:0 14px;border-bottom:1px solid var(--remotehand-border,#303a46)}
+.brand-mark{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--remotehand-accent-surface,#263d5d);border:1px solid var(--remotehand-accent-border,#4f78a8);font-weight:700}
+.brand-title{font-weight:700;font-size:15px}.brand-sub{color:var(--remotehand-muted-text,#9aa8b8);font-size:11px}
+.new-chat{margin:12px;padding:9px 11px;border-radius:8px}.history-label{padding:2px 14px 7px;color:var(--remotehand-muted-text,#9aa8b8);font-size:11px;text-transform:uppercase;letter-spacing:.08em}
+.chat-list{min-height:0;overflow:auto;padding:0 8px 12px}.chat-row{width:100%;text-align:left;border-color:transparent;background:transparent;border-radius:7px;padding:9px;margin:1px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--remotehand-muted-text,#aeb9c5)}
+.chat-row:hover{background:var(--remotehand-surface-raised,#1b232d);color:var(--remotehand-text,#edf3f8)}.chat-row.active{background:var(--remotehand-accent-surface,#203653);color:var(--remotehand-text,#fff)}
+.sidebar-foot{margin-top:auto;border-top:1px solid var(--remotehand-border,#303a46);padding:9px}.side-action{width:100%;border-color:transparent;background:transparent;text-align:left;padding:8px 9px;color:var(--remotehand-muted-text,#aeb9c5)}
+.main{min-width:0;min-height:0;height:100%;overflow:hidden;display:grid;grid-template-rows:58px minmax(0,1fr) auto;background:var(--remotehand-background,#0f141a)}
+.header{display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--remotehand-border,#303a46);background:var(--remotehand-surface,#121820)}
+.header-title{font-weight:650;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.model-wrap{margin-left:auto;display:flex;align-items:center;gap:7px}.model-wrap label{color:var(--remotehand-muted-text,#9aa8b8);font-size:12px}.model-wrap select{max-width:260px;height:32px;padding:0 8px}
+.messages{min-height:0;overflow:auto;padding:28px max(22px,calc((100% - 860px)/2))}
+.empty{min-height:100%;display:grid;place-items:center;text-align:center;color:var(--remotehand-muted-text,#9aa8b8)}.empty-card{max-width:520px;padding:32px}.empty-card .orb{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;margin:0 auto 16px;background:var(--remotehand-accent-surface,#223a59);border:1px solid var(--remotehand-accent-border,#557eae);font-size:23px;font-weight:700}.empty-card h2{margin:0 0 8px;color:var(--remotehand-text,#edf3f8)}
+.message{display:grid;grid-template-columns:34px minmax(0,1fr);gap:11px;margin:0 0 22px}.avatar{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;border:1px solid var(--remotehand-border,#394452);background:var(--remotehand-surface-raised,#1b232d)}
+.message.assistant .avatar{background:var(--remotehand-accent-surface,#223a59);border-color:var(--remotehand-accent-border,#557eae)}.message-body{min-width:0;padding-top:3px}.message-role{font-size:12px;font-weight:650;margin-bottom:5px;color:var(--remotehand-muted-text,#9aa8b8)}.message-text{white-space:pre-wrap;word-break:break-word}
+.message-text h1,.message-text h2,.message-text h3{line-height:1.25;margin:14px 0 7px}.message-text p{margin:0 0 10px}.message-text ul,.message-text ol{margin:6px 0 10px 22px;padding:0}.message-text blockquote{margin:8px 0;padding:4px 0 4px 12px;border-left:3px solid var(--remotehand-accent-border,#557eae);color:var(--remotehand-muted-text,#b4bec9)}
+.message-text code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;background:var(--remotehand-surface-raised,#1b232d);border:1px solid var(--remotehand-border,#303a46);border-radius:4px;padding:1px 4px}
+.message-text pre{position:relative;overflow:auto;background:var(--remotehand-surface,#121820);border:1px solid var(--remotehand-border,#303a46);border-radius:8px;padding:34px 12px 12px}.message-text pre code{border:0;padding:0;background:transparent}
+.code-copy{position:absolute;right:6px;top:6px;font-size:11px;padding:3px 7px;opacity:0;transition:opacity .12s ease}.message-text pre:hover .code-copy,.code-copy:focus-visible{opacity:1}
+.message-actions{display:flex;gap:5px;margin-top:7px;min-height:25px}.message-action{font-size:11px;padding:3px 7px;border-color:transparent;background:transparent;color:var(--remotehand-muted-text,#9aa8b8);opacity:.25}.message:hover .message-action,.message-action:focus-visible{opacity:1}
+.message-attachments,.attachment-tray{display:flex;gap:6px;flex-wrap:wrap}.message-attachments{margin:8px 0 2px}.attachment-pill{display:flex;align-items:center;gap:6px;max-width:260px;padding:5px 7px;border:1px solid var(--remotehand-border,#34404d);border-radius:7px;background:var(--remotehand-surface-raised,#171f28);color:var(--remotehand-muted-text,#b4bec9);font-size:11px}.attachment-pill-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.attachment-remove{border:0;background:transparent;padding:0 2px;color:var(--remotehand-muted-text,#9aa8b8)}
 .streaming-caret::after{content:"";display:inline-block;width:7px;height:15px;margin-left:3px;vertical-align:-2px;background:var(--remotehand-accent,#79a9e8);animation:blink .8s steps(1) infinite}@keyframes blink{50%{opacity:0}}
-.composer-shell{padding:10px max(16px,calc((100% - 900px)/2)) 14px;background:linear-gradient(transparent,var(--remotehand-background,#0f141a) 26%)}.composer{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px;padding:8px;border:1px solid var(--remotehand-border,#35404c);border-radius:12px;background:var(--remotehand-surface-raised,#171f28);box-shadow:0 8px 28px rgba(0,0,0,.16)}.composer textarea{resize:none;min-height:42px;max-height:180px;border:0;outline:0;background:transparent;padding:10px 9px}.send{width:40px;height:40px;border-radius:9px;background:var(--remotehand-accent-surface,#234266);border-color:var(--remotehand-accent-border,#5a84b3);font-size:18px}
-.status{font-size:11px;color:var(--remotehand-muted-text,#8795a4);padding:5px 4px 0;min-height:19px}.locked{position:absolute;inset:0;background:var(--remotehand-background,#0f141a);display:grid;place-items:center;z-index:30}.locked[hidden]{display:none}.lock-card{text-align:center;max-width:420px;padding:28px}.lock-card h2{margin:0 0 8px}
-.primary{background:var(--remotehand-accent-surface,#234266);border-color:var(--remotehand-accent-border,#5a84b3);border-radius:8px;padding:8px 13px}.modal-backdrop{position:absolute;inset:0;background:rgba(0,0,0,.5);display:grid;place-items:center;z-index:40;padding:24px}.modal-backdrop[hidden]{display:none}.modal{width:min(640px,100%);max-height:90vh;overflow:auto;background:var(--remotehand-surface,#121820);border:1px solid var(--remotehand-border,#35404c);border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,.4)}
-.modal-head{display:flex;align-items:center;padding:15px 17px;border-bottom:1px solid var(--remotehand-border,#303a46)}.modal-head h2{font-size:16px;margin:0}.modal-head button{margin-left:auto;border:0;background:transparent;font-size:20px}.modal-body{padding:17px;display:grid;gap:16px}.field{display:grid;gap:6px}.field label{font-size:12px;font-weight:600}.field small{color:var(--remotehand-muted-text,#9aa8b8)}.field input,.field textarea,.field select{width:100%;border-radius:7px;padding:8px 9px}.field textarea{min-height:110px;resize:vertical}.row{display:flex;gap:8px;align-items:center}.row .grow{flex:1}.danger{color:var(--remotehand-danger-text,#ff9d9d);border-color:var(--remotehand-danger-border,#7a3e3e);background:var(--remotehand-danger-surface,#331d1d)}.modal-foot{padding:13px 17px;border-top:1px solid var(--remotehand-border,#303a46);display:flex;justify-content:flex-end;gap:8px}
-@media(max-width:720px){.app{grid-template-columns:180px minmax(0,1fr)}.model-wrap label{display:none}.model-wrap select{max-width:170px}.messages{padding-left:18px;padding-right:18px}}@media(max-width:560px){.app{grid-template-columns:1fr}.sidebar{display:none}}
+.composer-shell{padding:10px max(16px,calc((100% - 900px)/2)) 14px;background:linear-gradient(transparent,var(--remotehand-background,#0f141a) 26%)}.attachment-tray{padding:0 2px 7px}.composer{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:end;gap:8px;padding:8px;border:1px solid var(--remotehand-border,#35404c);border-radius:12px;background:var(--remotehand-surface-raised,#171f28);box-shadow:0 8px 28px rgba(0,0,0,.16)}
+.composer textarea{resize:none;min-height:42px;max-height:180px;border:0;outline:0;background:transparent;padding:10px 9px}.send,.attach-button{width:40px;height:40px;padding:0;border-radius:9px}.send{background:var(--remotehand-accent-surface,#234266);border-color:var(--remotehand-accent-border,#5a84b3);font-size:18px}.attach-button{font-size:18px}
+.attach-wrap{position:relative}.attach-menu{position:absolute;left:0;bottom:48px;width:205px;padding:5px;border:1px solid var(--remotehand-border,#35404c);border-radius:9px;background:var(--remotehand-surface,#121820);box-shadow:0 10px 28px rgba(0,0,0,.35);z-index:25}.attach-menu button{display:block;width:100%;text-align:left;border-color:transparent;background:transparent;padding:8px}
+.status{font-size:11px;color:var(--remotehand-muted-text,#8795a4);padding:5px 4px 0;min-height:19px}
+.locked{position:absolute;inset:0;background:var(--remotehand-background,#0f141a);display:grid;place-items:center;z-index:30}.lock-card{text-align:center;max-width:420px;padding:28px}.lock-card h2{margin:0 0 8px}
+.primary{background:var(--remotehand-accent-surface,#234266);border-color:var(--remotehand-accent-border,#5a84b3)}
+.danger{color:var(--remotehand-danger-text,#ff9d9d);border-color:var(--remotehand-danger-border,#7a3e3e);background:var(--remotehand-danger-surface,#331d1d)}
+.modal-backdrop{position:absolute;inset:0;background:rgba(0,0,0,.5);display:grid;place-items:center;z-index:40;padding:24px}.modal{width:min(640px,100%);max-height:90vh;overflow:auto;background:var(--remotehand-surface,#121820);border:1px solid var(--remotehand-border,#35404c);border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,.4)}
+.modal.wide{width:min(820px,100%);display:flex;flex-direction:column;overflow:hidden}.modal-head{display:flex;align-items:center;padding:15px 17px;border-bottom:1px solid var(--remotehand-border,#303a46)}.modal-head h2{font-size:16px;margin:0}.modal-head button.close{margin-left:auto;border-color:transparent;background:transparent;font-size:20px}
+.modal-body{padding:17px;display:grid;gap:16px}.modal-body.library-body{min-height:300px;overflow:auto}.field{display:grid;gap:6px}.field label{font-size:12px;font-weight:600}.field small{color:var(--remotehand-muted-text,#9aa8b8)}.field input,.field textarea,.field select{width:100%;padding:8px 9px}.field textarea{min-height:110px;resize:vertical}.row{display:flex;gap:8px;align-items:center}.row .grow{flex:1}.modal-foot{padding:13px 17px;border-top:1px solid var(--remotehand-border,#303a46);display:flex;justify-content:flex-end;gap:8px}
+.library-tools{display:flex;gap:8px}.library-tools input{flex:1;padding:8px 9px}.library-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:9px}.library-empty{padding:30px;text-align:center;color:var(--remotehand-muted-text,#9aa8b8)}
+.library-card{position:relative;min-width:0;border:1px solid var(--remotehand-border,#34404d);border-radius:9px;background:var(--remotehand-background,#0f141a);overflow:hidden;cursor:pointer}.library-card.selected{outline:2px solid var(--remotehand-accent-border,#5a84b3);background:var(--remotehand-accent-surface,#1d324b)}
+.library-thumb{height:96px;display:grid;place-items:center;background:var(--remotehand-surface-raised,#171f28);color:var(--remotehand-muted-text,#9aa8b8);font-size:22px;overflow:hidden}.library-thumb img{width:100%;height:100%;object-fit:cover}.library-meta{padding:8px}.library-name{font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.library-sub{font-size:10px;color:var(--remotehand-muted-text,#9aa8b8);margin-top:3px}.library-check{position:absolute;left:7px;top:7px;width:19px;height:19px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--remotehand-border,#485665);background:var(--remotehand-surface,#121820);font-size:11px}.library-card.selected .library-check{background:var(--remotehand-accent-surface,#234266);border-color:var(--remotehand-accent-border,#5a84b3)}.library-delete{position:absolute;right:6px;top:6px;padding:2px 6px;font-size:12px;opacity:.2}.library-card:hover .library-delete,.library-delete:focus-visible{opacity:1}
+.library-status{font-size:11px;color:var(--remotehand-muted-text,#9aa8b8);min-height:16px}
+@media(max-width:720px){.app{grid-template-columns:180px minmax(0,1fr)}.model-wrap label{display:none}.model-wrap select{max-width:170px}.messages{padding-left:18px;padding-right:18px}}
+@media(max-width:560px){.app{grid-template-columns:1fr}.sidebar{display:none}.messages{padding:18px 12px}.composer-shell{padding-left:10px;padding-right:10px}}
 </style>
 </head>
 <body>
 <div class="app">
-<aside class="sidebar"><div class="brand"><div class="brand-mark">M</div><div><div class="brand-title">Marielle</div><div class="brand-sub">RemoteHand Chat</div></div></div><button id="newChat" class="new-chat">＋ New chat</button><div class="history-label">Conversations</div><div id="chatList" class="chat-list"></div><div class="sidebar-foot"><button id="settingsButton" class="side-action">⚙ Settings</button></div></aside>
-<main class="main"><header class="header"><div id="headerTitle" class="header-title">Marielle Chat</div><div class="model-wrap"><label for="modelSelect">Model</label><select id="modelSelect" disabled><option value="">Configure Gemini</option></select></div></header><section id="messages" class="messages"></section><div class="composer-shell"><div class="composer"><textarea id="composer" rows="1" placeholder="Message Marielle…" aria-label="Message Marielle"></textarea><button id="sendButton" class="send" title="Send" aria-label="Send">↑</button></div><div id="status" class="status"></div></div></main>
+<aside class="sidebar">
+  <div class="brand"><div class="brand-mark">M</div><div><div class="brand-title">Marielle</div><div class="brand-sub">RemoteHand Chat</div></div></div>
+  <button id="newChat" class="new-chat">＋ New chat</button>
+  <div class="history-label">Conversations</div>
+  <div id="chatList" class="chat-list"></div>
+  <div class="sidebar-foot"><button id="settingsButton" class="side-action">⚙ Settings</button></div>
+</aside>
+<main class="main">
+  <header class="header"><div id="headerTitle" class="header-title">Marielle Chat</div><div class="model-wrap"><label for="modelSelect">Model</label><select id="modelSelect" disabled><option value="">Configure Gemini</option></select></div></header>
+  <section id="messages" class="messages"></section>
+  <div class="composer-shell">
+    <div id="attachmentTray" class="attachment-tray" hidden></div>
+    <div class="composer">
+      <div class="attach-wrap">
+        <button id="attachButton" class="attach-button" title="Attach files" aria-label="Attach files">📎</button>
+        <div id="attachMenu" class="attach-menu" hidden>
+          <button id="attachNew">Attach new file…</button>
+          <button id="browseSaved">Browse saved attachments…</button>
+        </div>
+      </div>
+      <textarea id="composer" rows="1" placeholder="Message Marielle…" aria-label="Message Marielle"></textarea>
+      <button id="sendButton" class="send" title="Send" aria-label="Send">↑</button>
+    </div>
+    <div id="status" class="status"></div>
+  </div>
+</main>
 </div>
-<div id="locked" class="locked"><div class="lock-card"><div class="brand-mark" style="margin:0 auto 14px">M</div><h2>Open Marielle Chat</h2><p>Unlock RemoteHand Vault to access your Gemini credential and private conversation history.</p><button id="unlockButton" class="primary">Open with Vault</button><div id="lockStatus" class="status"></div></div></div>
-<div id="settingsModal" class="modal-backdrop" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle"><div class="modal-head"><h2 id="settingsTitle">Marielle Chat Settings</h2><button id="settingsClose" aria-label="Close">×</button></div><div class="modal-body"><div class="field"><label for="apiKey">Gemini API key</label><div class="row"><input id="apiKey" class="grow" type="password" autocomplete="off" placeholder="Paste a new key to store it in Vault"><button id="saveKey">Save key</button><button id="deleteKey" class="danger">Delete</button></div><small id="keyStatus">No key status yet.</small></div><div class="field"><label for="settingsModel">Gemini model</label><select id="settingsModel"><option value="">Configure a key first</option></select><small>Models are loaded from Gemini instead of being hard-coded.</small></div><div class="field"><label for="instructions">Additional instructions</label><textarea id="instructions" placeholder="Optional instructions layered on top of Marielle's default personality."></textarea><small>Marielle's built-in identity stays separate from provider configuration. These instructions are stored encrypted in Vault.</small></div></div><div class="modal-foot"><button id="settingsCancel">Cancel</button><button id="settingsSave" class="primary">Save settings</button></div></div></div>
+
+<div id="locked" class="locked">
+  <div class="lock-card"><div class="brand-mark" style="margin:0 auto 14px">M</div><h2>Open Marielle Chat</h2><p>Unlock RemoteHand Vault to access your Gemini credential and private conversation history.</p><button id="unlockButton" class="primary">Open with Vault</button><div id="lockStatus" class="status"></div></div>
+</div>
+
+<div id="settingsModal" class="modal-backdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="modal-head"><h2 id="settingsTitle">Marielle Chat Settings</h2><button id="settingsClose" class="close" aria-label="Close">×</button></div>
+    <div class="modal-body">
+      <div class="field"><label for="apiKey">Gemini API key</label><div class="row"><input id="apiKey" class="grow" type="password" autocomplete="off" placeholder="Paste a new key to store it in Vault"><button id="saveKey">Save key</button><button id="deleteKey" class="danger">Delete</button></div><small id="keyStatus">No key status yet.</small></div>
+      <div class="field"><label for="settingsModel">Gemini model</label><select id="settingsModel"><option value="">Configure a key first</option></select><small>Models are loaded from Gemini instead of being hard-coded.</small></div>
+      <div class="field"><label for="instructions">Additional instructions</label><textarea id="instructions" placeholder="Optional instructions layered on top of Marielle's identity."></textarea><small>Marielle's identity is built in and provider-independent. These optional instructions are stored encrypted in Vault.</small></div>
+    </div>
+    <div class="modal-foot"><button id="settingsCancel">Cancel</button><button id="settingsSave" class="primary">Save settings</button></div>
+  </div>
+</div>
+
+<div id="attachmentsModal" class="modal-backdrop" hidden>
+  <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="attachmentsTitle">
+    <div class="modal-head"><h2 id="attachmentsTitle">Saved attachments</h2><button id="attachmentsClose" class="close" aria-label="Close">×</button></div>
+    <div class="modal-body library-body">
+      <div class="library-tools"><input id="attachmentSearch" type="search" placeholder="Search saved files…"><button id="libraryAddNew">＋ Add new</button></div>
+      <div id="libraryGrid" class="library-grid"></div>
+      <div id="libraryStatus" class="library-status"></div>
+    </div>
+    <div class="modal-foot"><button id="attachmentsCancel">Cancel</button><button id="attachmentsAttach" class="primary">Attach selected</button></div>
+  </div>
+</div>
+
 <script>
-const $=id=>document.getElementById(id),chatList=$("chatList"),messages=$("messages"),composer=$("composer"),sendButton=$("sendButton"),statusEl=$("status"),locked=$("locked"),lockStatus=$("lockStatus"),modelSelect=$("modelSelect"),settingsModal=$("settingsModal"),settingsModel=$("settingsModel"),instructions=$("instructions");
-let state={bootstrapped:false,apiKeyConfigured:false,settings:{selectedModel:""},userInstructions:"",conversations:[],current:null,models:[],sending:false},streamNode=null,streamText="";
+const $=id=>document.getElementById(id);
+const chatList=$("chatList"),messages=$("messages"),composer=$("composer"),sendButton=$("sendButton"),statusEl=$("status"),locked=$("locked"),lockStatus=$("lockStatus"),modelSelect=$("modelSelect"),settingsModal=$("settingsModal"),settingsModel=$("settingsModel"),instructions=$("instructions"),attachmentTray=$("attachmentTray"),attachMenu=$("attachMenu"),attachmentsModal=$("attachmentsModal"),libraryGrid=$("libraryGrid"),libraryStatus=$("libraryStatus"),attachmentSearch=$("attachmentSearch");
+let state={bootstrapped:false,apiKeyConfigured:false,settings:{selectedModel:""},userInstructions:"",conversations:[],current:null,models:[],attachments:[],pendingAttachmentIds:[],sending:false};
+let streamNode=null,streamText="",librarySelection=new Set();
+
 function escapeHtml(value){return String(value).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
-function markdown(source){let text=escapeHtml(source||""),fences=[];text=text.replace(/\x60\x60\x60(?:[^\n]*)\n?([\s\S]*?)\x60\x60\x60/g,(_,code)=>"@@FENCE"+(fences.push("<pre><code>"+code.replace(/^\n|\n$/g,"")+"</code></pre>")-1)+"@@");text=text.replace(/^###\s*(\S.*)$/gm,"<h3>$1</h3>").replace(/^##\s*(\S.*)$/gm,"<h2>$1</h2>").replace(/^#\s*(\S.*)$/gm,"<h1>$1</h1>").replace(/^>\s?(.+)$/gm,"<blockquote>$1</blockquote>").replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>").replace(/~~(.+?)~~/g,"<del>$1</del>").replace(/\x60([^\x60\n]+)\x60/g,"<code>$1</code>").replace(/\*([^*\n]+)\*/g,"<em>$1</em>").replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,'<a href="$2" target="_blank" rel="noreferrer">$1</a>');const blocks=text.split(/\n{2,}/).map(block=>{if(/^<(h[1-3]|pre|blockquote)/.test(block))return block;const lines=block.split("\n");if(lines.every(x=>/^[-*]\s+/.test(x)))return "<ul>"+lines.map(x=>"<li>"+x.replace(/^[-*]\s+/,"")+"</li>").join("")+"</ul>";if(lines.every(x=>/^\d+\.\s+/.test(x)))return "<ol>"+lines.map(x=>"<li>"+x.replace(/^\d+\.\s+/,"")+"</li>").join("")+"</ol>";return "<p>"+lines.join("<br>")+"</p>"}).join("");return blocks.replace(/@@FENCE(\d+)@@/g,(_,i)=>fences[Number(i)]||"")}
-function setStatus(text){statusEl.textContent=text||""}function request(method,params={}){return window.remotehand.request(method,params)}function scrollBottom(){messages.scrollTop=messages.scrollHeight}function resizeComposer(){composer.style.height="auto";composer.style.height=Math.min(180,composer.scrollHeight)+"px"}
-function renderList(){chatList.innerHTML="";for(const item of state.conversations){const b=document.createElement("button");b.className="chat-row"+(state.current&&state.current.id===item.id?" active":"");b.textContent=item.title||"New chat";b.title=item.title||"New chat";b.onclick=()=>loadConversation(item.id);chatList.appendChild(b)}}
-function renderMessages(){messages.innerHTML="";streamNode=null;streamText="";if(!state.current||state.current.messages.length===0){const empty=document.createElement("div");empty.className="empty";empty.innerHTML='<div class="empty-card"><div class="orb">M</div><h2>Chat with Marielle</h2><p>Your conversations are stored privately in RemoteHand Vault. Configure Gemini in Settings, then start typing below.</p></div>';messages.appendChild(empty);return}for(const msg of state.current.messages)addMessage(msg.role,msg.text,false,false);scrollBottom()}
-function addMessage(role,text,streaming=false,autoScroll=true){const row=document.createElement("article");row.className="message "+(role==="assistant"?"assistant":"user");row.innerHTML='<div class="avatar">'+(role==="assistant"?"M":"You")+'</div><div class="message-body"><div class="message-role">'+(role==="assistant"?"Marielle":"You")+'</div><div class="message-text'+(streaming?" streaming-caret":"")+'"></div></div>';const body=row.querySelector(".message-text");body.innerHTML=role==="assistant"?markdown(text):escapeHtml(text).replace(/\n/g,"<br>");messages.appendChild(row);if(streaming)streamNode=body;if(autoScroll)scrollBottom();return body}
+function markdown(source){
+  let text=escapeHtml(source||""),fences=[];
+  text=text.replace(/\x60\x60\x60(?:[^\n]*)\n?([\s\S]*?)\x60\x60\x60/g,(_,code)=>"@@FENCE"+(fences.push("<pre><code>"+code.replace(/^\n|\n$/g,"")+"</code></pre>")-1)+"@@");
+  text=text.replace(/^###\s*(\S.*)$/gm,"<h3>$1</h3>").replace(/^##\s*(\S.*)$/gm,"<h2>$1</h2>").replace(/^#\s*(\S.*)$/gm,"<h1>$1</h1>").replace(/^>\s?(.+)$/gm,"<blockquote>$1</blockquote>").replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>").replace(/~~(.+?)~~/g,"<del>$1</del>").replace(/\x60([^\x60\n]+)\x60/g,"<code>$1</code>").replace(/\*([^*\n]+)\*/g,"<em>$1</em>").replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,'<a href="$2" target="_blank" rel="noreferrer">$1</a>');
+  const blocks=text.split(/\n{2,}/).map(block=>{if(/^<(h[1-3]|pre|blockquote)/.test(block))return block;const lines=block.split("\n");if(lines.every(x=>/^[-*]\s+/.test(x)))return "<ul>"+lines.map(x=>"<li>"+x.replace(/^[-*]\s+/,"")+"</li>").join("")+"</ul>";if(lines.every(x=>/^\d+\.\s+/.test(x)))return "<ol>"+lines.map(x=>"<li>"+x.replace(/^\d+\.\s+/,"")+"</li>").join("")+"</ol>";return "<p>"+lines.join("<br>")+"</p>"}).join("");
+  return blocks.replace(/@@FENCE(\d+)@@/g,(_,i)=>fences[Number(i)]||"");
+}
+function setStatus(text){statusEl.textContent=text||""}
+function request(method,params={}){return window.remotehand.request(method,params)}
+function scrollBottom(){messages.scrollTop=messages.scrollHeight}
+function resizeComposer(){composer.style.height="auto";composer.style.height=Math.min(180,composer.scrollHeight)+"px"}
+function formatBytes(value){const n=Number(value)||0;if(n<1024)return n+" B";if(n<1024*1024)return (n/1024).toFixed(n<10*1024?1:0)+" KiB";return (n/1024/1024).toFixed(n<10*1024*1024?1:0)+" MiB"}
+function attachmentById(id){return state.attachments.find(item=>item.id===id)||null}
+function attachmentIcon(item){return item&&item.mediaType&&item.mediaType.startsWith("image/")?"▧":item&&item.mediaType==="application/pdf"?"PDF":"DOC"}
+async function copyText(text,button){try{await request("clipboard.copy",{text:String(text||"")});if(button){const old=button.textContent;button.textContent="✓ Copied";setTimeout(()=>button.textContent=old,1000)}}catch(error){setStatus(String(error))}}
+function enhanceCodeCopy(body){
+  for(const pre of body.querySelectorAll("pre")){
+    if(pre.querySelector(".code-copy"))continue;
+    const code=pre.querySelector("code");if(!code)continue;
+    const button=document.createElement("button");button.className="code-copy";button.type="button";button.textContent="Copy";button.title="Copy code";
+    button.onclick=event=>{event.stopPropagation();copyText(code.textContent||"",button)};
+    pre.appendChild(button);
+  }
+}
+function renderMessageAttachments(container,ids){
+  const valid=(ids||[]).map(attachmentById).filter(Boolean);if(!valid.length)return;
+  const wrap=document.createElement("div");wrap.className="message-attachments";
+  for(const item of valid){const pill=document.createElement("div");pill.className="attachment-pill";pill.title=item.name+" · "+formatBytes(item.size);pill.innerHTML='<span>'+escapeHtml(attachmentIcon(item))+'</span><span class="attachment-pill-name">'+escapeHtml(item.name)+'</span>';wrap.appendChild(pill)}
+  container.appendChild(wrap);
+}
+function renderList(){
+  chatList.innerHTML="";
+  for(const item of state.conversations){const b=document.createElement("button");b.className="chat-row"+(state.current&&state.current.id===item.id?" active":"");b.textContent=item.title||"New chat";b.title=item.title||"New chat";b.onclick=()=>loadConversation(item.id);chatList.appendChild(b)}
+}
+function renderMessages(){
+  messages.innerHTML="";streamNode=null;streamText="";
+  if(!state.current||state.current.messages.length===0){const empty=document.createElement("div");empty.className="empty";empty.innerHTML='<div class="empty-card"><div class="orb">M</div><h2>Chat with Marielle</h2><p>Your conversations and saved attachments are stored privately in RemoteHand Vault.</p></div>';messages.appendChild(empty);return}
+  for(const msg of state.current.messages)addMessage(msg.role,msg.text,msg.attachmentIds||[],false,false);
+  scrollBottom();
+}
+function addMessage(role,text,attachmentIds=[],streaming=false,autoScroll=true){
+  const row=document.createElement("article");row.className="message "+(role==="assistant"?"assistant":"user");
+  row.innerHTML='<div class="avatar">'+(role==="assistant"?"M":"You")+'</div><div class="message-body"><div class="message-role">'+(role==="assistant"?"Marielle":"You")+'</div><div class="message-text'+(streaming?" streaming-caret":"")+'"></div></div>';
+  const body=row.querySelector(".message-text");body.innerHTML=role==="assistant"?markdown(text):escapeHtml(text).replace(/\n/g,"<br>");
+  enhanceCodeCopy(body);
+  const bodyWrap=row.querySelector(".message-body");renderMessageAttachments(bodyWrap,attachmentIds);
+  if(role==="assistant"&&!streaming){const actions=document.createElement("div");actions.className="message-actions";const copy=document.createElement("button");copy.className="message-action";copy.type="button";copy.textContent="Copy reply";copy.onclick=()=>copyText(text,copy);actions.appendChild(copy);bodyWrap.appendChild(actions)}
+  messages.appendChild(row);if(streaming)streamNode=body;if(autoScroll)scrollBottom();return body;
+}
 function renderHeader(){$("headerTitle").textContent=state.current?state.current.title:"Marielle Chat"}
 function chooseModel(models,current){if(current&&models.some(m=>m.id===current))return current;const preferred=models.find(m=>m.id==="gemini-3.8-flash")||models.find(m=>m.id==="gemini-3.7-flash")||models.find(m=>m.id==="gemini-3.6-flash")||models.find(m=>m.id==="gemini-3.5-flash")||models.find(m=>/flash$/i.test(m.id)&&!/lite/i.test(m.id)&&!/^gemini-2\.5-/i.test(m.id))||models.find(m=>/flash/i.test(m.id)&&!/lite/i.test(m.id)&&!/^gemini-2\.5-/i.test(m.id))||models[0];return preferred?preferred.id:""}
-function populateModels(){const current=state.settings.selectedModel||"";for(const select of [modelSelect,settingsModel]){select.innerHTML="";if(!state.models.length){const o=document.createElement("option");o.value="";o.textContent=state.apiKeyConfigured?"No compatible models found":"Configure Gemini";select.appendChild(o);select.disabled=true;continue}for(const model of state.models){const o=document.createElement("option");o.value=model.id;o.textContent=model.displayName||model.id;select.appendChild(o)}select.disabled=false;select.value=chooseModel(state.models,current)}}
-async function refreshModels(options={}){const saveDefault=!!options.saveDefault;if(!state.apiKeyConfigured){state.models=[];populateModels();return}setStatus("Loading Gemini models…");try{const result=await request("gemini.models");state.models=result.models||[];populateModels();const selected=chooseModel(state.models,state.settings.selectedModel);if(saveDefault&&selected&&selected!==state.settings.selectedModel){state.settings.selectedModel=selected;await saveSettings()}setStatus("")}catch(error){state.models=[];populateModels();setStatus(String(error))}}
-async function bootstrap(){lockStatus.textContent="Opening Vault…";try{const result=await request("marielle.bootstrap");state.bootstrapped=true;state.apiKeyConfigured=!!result.apiKeyConfigured;state.settings=result.settings||{selectedModel:""};state.userInstructions=result.userInstructions||"";state.conversations=result.conversations||[];state.current=null;locked.hidden=true;$("keyStatus").textContent=state.apiKeyConfigured?"Gemini API key is stored in Vault.":"No Gemini API key is configured.";$("deleteKey").disabled=!state.apiKeyConfigured;instructions.value=state.userInstructions;renderList();renderMessages();renderHeader();await refreshModels({saveDefault:true});if(state.conversations.length)await loadConversation(state.conversations[0].id);composer.focus()}catch(error){state.bootstrapped=false;locked.hidden=false;lockStatus.textContent=String(error)}}
+function populateModels(){
+  const current=state.settings.selectedModel||"";
+  for(const select of [modelSelect,settingsModel]){select.innerHTML="";if(!state.models.length){const o=document.createElement("option");o.value="";o.textContent=state.apiKeyConfigured?"No compatible models found":"Configure Gemini";select.appendChild(o);select.disabled=true;continue}for(const model of state.models){const o=document.createElement("option");o.value=model.id;o.textContent=model.displayName||model.id;select.appendChild(o)}select.disabled=false;select.value=chooseModel(state.models,current)}
+}
+async function refreshModels(options={}){
+  const saveDefault=!!options.saveDefault;if(!state.apiKeyConfigured){state.models=[];populateModels();return}
+  setStatus("Loading Gemini models…");
+  try{const result=await request("gemini.models");state.models=result.models||[];populateModels();const selected=chooseModel(state.models,state.settings.selectedModel);if(saveDefault&&selected&&selected!==state.settings.selectedModel){state.settings.selectedModel=selected;await saveSettings()}setStatus("")}catch(error){state.models=[];populateModels();setStatus(String(error))}
+}
+async function bootstrap(){
+  lockStatus.textContent="Opening Vault…";
+  try{
+    const result=await request("marielle.bootstrap");
+    state.bootstrapped=true;state.apiKeyConfigured=!!result.apiKeyConfigured;state.settings=result.settings||{selectedModel:""};state.userInstructions=result.userInstructions||"";state.conversations=result.conversations||[];state.attachments=result.attachments||[];state.current=null;state.pendingAttachmentIds=[];
+    locked.hidden=true;$("keyStatus").textContent=state.apiKeyConfigured?"Gemini API key is stored in Vault.":"No Gemini API key is configured.";$("deleteKey").disabled=!state.apiKeyConfigured;instructions.value=state.userInstructions;
+    renderPendingAttachments();renderList();renderMessages();renderHeader();await refreshModels({saveDefault:true});if(state.conversations.length)await loadConversation(state.conversations[0].id);composer.focus();
+  }catch(error){state.bootstrapped=false;locked.hidden=false;lockStatus.textContent=String(error)}
+}
 async function refreshConversationList(){const result=await request("chat.list");state.conversations=result.conversations||[];renderList()}
-async function newConversation(){if(state.sending)return;try{const result=await request("chat.create");state.current=result.conversation;await refreshConversationList();renderMessages();renderHeader();renderList();composer.focus()}catch(error){setStatus(String(error))}}
-async function loadConversation(id){if(state.sending)return;setStatus("Loading conversation…");try{const result=await request("chat.load",{conversationId:id});state.current=result.conversation;renderMessages();renderHeader();renderList();setStatus("")}catch(error){setStatus(String(error))}}
+async function refreshAttachmentLibrary(){const result=await request("attachment.list");state.attachments=result.attachments||[];renderPendingAttachments()}
+async function newConversation(){if(state.sending)return;try{const result=await request("chat.create");state.current=result.conversation;state.pendingAttachmentIds=[];renderPendingAttachments();await refreshConversationList();renderMessages();renderHeader();renderList();composer.focus()}catch(error){setStatus(String(error))}}
+async function loadConversation(id){if(state.sending)return;setStatus("Loading conversation…");try{const result=await request("chat.load",{conversationId:id});state.current=result.conversation;state.pendingAttachmentIds=[];renderPendingAttachments();renderMessages();renderHeader();renderList();setStatus("")}catch(error){setStatus(String(error))}}
 async function ensureConversation(){if(state.current)return state.current;const result=await request("chat.create");state.current=result.conversation;await refreshConversationList();renderMessages();renderHeader();renderList();return state.current}
-async function send(){const text=composer.value.trim();if(!text||state.sending)return;if(!state.apiKeyConfigured){openSettings();$("apiKey").focus();return}if(!state.settings.selectedModel){setStatus("Select a Gemini model first.");return}try{await ensureConversation();state.sending=true;sendButton.disabled=true;modelSelect.disabled=true;if(messages.querySelector(".empty"))messages.innerHTML="";addMessage("user",text,false);streamText="";addMessage("assistant","",true);composer.value="";resizeComposer();setStatus("Marielle is thinking…");const result=await request("chat.send",{conversationId:state.current.id,text});state.current=result.conversation;renderMessages();renderHeader();await refreshConversationList();setStatus("")}catch(error){if(streamNode){streamNode.classList.remove("streaming-caret");if(!streamText)streamNode.textContent=""}setStatus(String(error));try{if(state.current)await loadConversation(state.current.id)}catch(ignore){}}finally{state.sending=false;sendButton.disabled=false;modelSelect.disabled=!state.models.length;composer.focus()}}
+function renderPendingAttachments(){
+  attachmentTray.innerHTML="";const ids=state.pendingAttachmentIds.filter(id=>attachmentById(id));state.pendingAttachmentIds=ids;attachmentTray.hidden=!ids.length;
+  for(const id of ids){const item=attachmentById(id);const pill=document.createElement("div");pill.className="attachment-pill";pill.title=item.name+" · "+formatBytes(item.size);pill.innerHTML='<span>'+escapeHtml(attachmentIcon(item))+'</span><span class="attachment-pill-name">'+escapeHtml(item.name)+'</span>';const remove=document.createElement("button");remove.className="attachment-remove";remove.type="button";remove.textContent="×";remove.title="Remove attachment";remove.onclick=()=>{state.pendingAttachmentIds=state.pendingAttachmentIds.filter(value=>value!==id);renderPendingAttachments()};pill.appendChild(remove);attachmentTray.appendChild(pill)}
+}
+function addPendingAttachment(id){if(state.pendingAttachmentIds.includes(id))return;if(state.pendingAttachmentIds.length>=5){setStatus("A message can include up to 5 attachments.");return}state.pendingAttachmentIds.push(id);renderPendingAttachments()}
+async function attachNewFile(){
+  attachMenu.hidden=true;if(state.sending)return;setStatus("Adding attachment…");
+  try{const result=await request("attachment.pick");if(result.opened===false){setStatus("");return}const item=result.attachment;if(item){state.attachments=[item,...state.attachments.filter(existing=>existing.id!==item.id)];addPendingAttachment(item.id)}setStatus("")}catch(error){setStatus(String(error))}
+}
+async function addDroppedPath(path){
+  if(state.pendingAttachmentIds.length>=5)return;
+  const result=await request("attachment.add_path",{path});const item=result.attachment;if(item){state.attachments=[item,...state.attachments.filter(existing=>existing.id!==item.id)];addPendingAttachment(item.id)}
+}
+function openAttachmentLibrary(){
+  attachMenu.hidden=true;librarySelection=new Set(state.pendingAttachmentIds);attachmentSearch.value="";libraryStatus.textContent="";attachmentsModal.hidden=false;renderLibrary();loadLibraryPreviews();
+}
+function closeAttachmentLibrary(){attachmentsModal.hidden=true;librarySelection.clear()}
+function filteredLibrary(){const q=attachmentSearch.value.trim().toLowerCase();return state.attachments.filter(item=>!q||item.name.toLowerCase().includes(q)||item.mediaType.toLowerCase().includes(q))}
+function renderLibrary(){
+  libraryGrid.innerHTML="";const items=filteredLibrary();
+  if(!items.length){const empty=document.createElement("div");empty.className="library-empty";empty.textContent=state.attachments.length?"No saved attachments match your search.":"No saved attachments yet.";libraryGrid.appendChild(empty);return}
+  for(const item of items){
+    const card=document.createElement("div");card.className="library-card"+(librarySelection.has(item.id)?" selected":"");card.dataset.id=item.id;
+    card.innerHTML='<div class="library-check">'+(librarySelection.has(item.id)?"✓":"")+'</div><button class="library-delete" type="button" title="Delete saved attachment">×</button><div class="library-thumb" data-preview="'+escapeHtml(item.id)+'">'+escapeHtml(attachmentIcon(item))+'</div><div class="library-meta"><div class="library-name" title="'+escapeHtml(item.name)+'">'+escapeHtml(item.name)+'</div><div class="library-sub">'+escapeHtml(item.mediaType)+' · '+formatBytes(item.size)+'</div></div>';
+    card.onclick=event=>{if(event.target.closest(".library-delete"))return;if(librarySelection.has(item.id))librarySelection.delete(item.id);else if(librarySelection.size<5)librarySelection.add(item.id);else{libraryStatus.textContent="Select up to 5 attachments.";return}renderLibrary();loadLibraryPreviews()};
+    card.querySelector(".library-delete").onclick=async event=>{event.stopPropagation();libraryStatus.textContent="Deleting "+item.name+"…";try{await request("attachment.delete",{id:item.id});state.attachments=state.attachments.filter(existing=>existing.id!==item.id);state.pendingAttachmentIds=state.pendingAttachmentIds.filter(id=>id!==item.id);librarySelection.delete(item.id);renderPendingAttachments();renderLibrary();libraryStatus.textContent="Saved attachment deleted."}catch(error){libraryStatus.textContent=String(error)}};
+    libraryGrid.appendChild(card);
+  }
+}
+async function loadLibraryPreviews(){
+  const cards=[...libraryGrid.querySelectorAll(".library-card")];
+  for(const card of cards){
+    if(attachmentsModal.hidden)return;
+    const item=attachmentById(card.dataset.id);if(!item||!item.mediaType.startsWith("image/"))continue;
+    const target=card.querySelector(".library-thumb");if(!target||target.querySelector("img"))continue;
+    try{const result=await request("attachment.preview",{id:item.id});if(result.preview&&result.preview.data){const img=document.createElement("img");img.alt=item.name;img.src="data:"+result.preview.mediaType+";base64,"+result.preview.data;target.textContent="";target.appendChild(img)}}catch(ignore){}
+  }
+}
+function attachLibrarySelection(){
+  const selected=[...librarySelection].filter(id=>attachmentById(id)).slice(0,5);state.pendingAttachmentIds=selected;renderPendingAttachments();closeAttachmentLibrary();composer.focus()
+}
+async function send(){
+  const draftText=composer.value;const text=draftText.trim();const draftIds=[...state.pendingAttachmentIds];
+  if((!text&&!draftIds.length)||state.sending)return;
+  if(!state.apiKeyConfigured){openSettings();$("apiKey").focus();return}
+  if(!state.settings.selectedModel){setStatus("Select a Gemini model first.");return}
+  try{
+    await ensureConversation();state.sending=true;sendButton.disabled=true;$("attachButton").disabled=true;modelSelect.disabled=true;
+    if(messages.querySelector(".empty"))messages.innerHTML="";
+    addMessage("user",text,draftIds,false,true);streamText="";addMessage("assistant","",[],true,true);
+    composer.value="";state.pendingAttachmentIds=[];renderPendingAttachments();resizeComposer();setStatus("Marielle is thinking…");
+    const result=await request("chat.send",{conversationId:state.current.id,text,attachmentIds:draftIds});
+    state.current=result.conversation;renderMessages();renderHeader();await refreshConversationList();setStatus("");
+  }catch(error){
+    if(streamNode){streamNode.classList.remove("streaming-caret");if(!streamText)streamNode.textContent=""}
+    composer.value=draftText;state.pendingAttachmentIds=draftIds.filter(id=>attachmentById(id));renderPendingAttachments();resizeComposer();setStatus(String(error));
+    try{if(state.current)await loadConversation(state.current.id)}catch(ignore){}
+    composer.value=draftText;state.pendingAttachmentIds=draftIds.filter(id=>attachmentById(id));renderPendingAttachments();resizeComposer();
+  }finally{state.sending=false;sendButton.disabled=false;$("attachButton").disabled=false;modelSelect.disabled=!state.models.length;composer.focus()}
+}
 async function saveSettings(){const result=await request("settings.set",{selectedModel:state.settings.selectedModel||"",userInstructions:state.userInstructions||""});state.settings=result.settings||state.settings;if(result.userInstructions!==undefined)state.userInstructions=result.userInstructions}
-function openSettings(){instructions.value=state.userInstructions||"";settingsModel.value=state.settings.selectedModel||chooseModel(state.models,"");$("apiKey").value="";$("keyStatus").textContent=state.apiKeyConfigured?"Gemini API key is stored in Vault.":"No Gemini API key is configured.";$("deleteKey").disabled=!state.apiKeyConfigured;settingsModal.hidden=false}function closeSettings(){settingsModal.hidden=true}
+function openSettings(){instructions.value=state.userInstructions||"";settingsModel.value=state.settings.selectedModel||chooseModel(state.models,"");$("apiKey").value="";$("keyStatus").textContent=state.apiKeyConfigured?"Gemini API key is stored in Vault.":"No Gemini API key is configured.";$("deleteKey").disabled=!state.apiKeyConfigured;settingsModal.hidden=false}
+function closeSettings(){settingsModal.hidden=true}
 async function saveKey(){const value=$("apiKey").value.trim();if(!value){$("keyStatus").textContent="Paste a Gemini API key first.";return}$("saveKey").disabled=true;$("keyStatus").textContent="Saving key to Vault…";try{await request("gemini.key.set",{apiKey:value});$("apiKey").value="";state.apiKeyConfigured=true;$("deleteKey").disabled=false;$("keyStatus").textContent="Gemini API key is stored in Vault.";await refreshModels({saveDefault:true})}catch(error){$("keyStatus").textContent=String(error)}finally{$("saveKey").disabled=false}}
 async function deleteKey(){if(!state.apiKeyConfigured)return;$("deleteKey").disabled=true;try{await request("gemini.key.delete");state.apiKeyConfigured=false;state.models=[];populateModels();$("keyStatus").textContent="Gemini API key removed from Vault."}catch(error){$("keyStatus").textContent=String(error);$("deleteKey").disabled=false}}
 async function commitSettings(){state.userInstructions=instructions.value;state.settings.selectedModel=settingsModel.value||"";$("settingsSave").disabled=true;try{await saveSettings();modelSelect.value=state.settings.selectedModel;closeSettings();setStatus("Settings saved.");setTimeout(()=>setStatus(""),1400)}catch(error){$("keyStatus").textContent=String(error)}finally{$("settingsSave").disabled=false}}
-window.remotehand.onEvent("marielle.chat.delta",payload=>{if(!state.sending||!state.current||!payload||payload.conversationId!==state.current.id||!streamNode)return;streamText+=payload.text||"";streamNode.innerHTML=markdown(streamText);scrollBottom()});window.remotehand.onEvent("marielle.chat.done",payload=>{if(state.current&&payload&&payload.conversationId===state.current.id&&streamNode)streamNode.classList.remove("streaming-caret")});window.remotehand.onEvent("marielle.chat.error",payload=>{if(state.sending)setStatus(payload&&payload.message?payload.message:"Marielle request failed.")});window.remotehand.onEvent("vault.status",payload=>{if(payload&&payload.unlocked===false){state.bootstrapped=false;state.current=null;state.conversations=[];state.models=[];state.apiKeyConfigured=false;messages.innerHTML="";chatList.innerHTML="";composer.value="";locked.hidden=false;lockStatus.textContent="Vault locked. Open it again to continue."}});
-$("unlockButton").onclick=bootstrap;$("newChat").onclick=newConversation;$("settingsButton").onclick=openSettings;$("settingsClose").onclick=closeSettings;$("settingsCancel").onclick=closeSettings;$("settingsSave").onclick=commitSettings;$("saveKey").onclick=saveKey;$("deleteKey").onclick=deleteKey;settingsModal.addEventListener("mousedown",event=>{if(event.target===settingsModal)closeSettings()});modelSelect.onchange=async()=>{state.settings.selectedModel=modelSelect.value;settingsModel.value=modelSelect.value;try{await saveSettings();setStatus("Model saved.");setTimeout(()=>setStatus(""),1000)}catch(error){setStatus(String(error))}};composer.addEventListener("input",resizeComposer);composer.addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.shiftKey){event.preventDefault();send()}});sendButton.onclick=send;document.addEventListener("keydown",event=>{if(event.key==="Escape"&&!settingsModal.hidden)closeSettings()});bootstrap();
+
+window.remotehand.onEvent("marielle.chat.delta",payload=>{if(!state.sending||!state.current||!payload||payload.conversationId!==state.current.id||!streamNode)return;streamText+=payload.text||"";streamNode.innerHTML=markdown(streamText);enhanceCodeCopy(streamNode);scrollBottom()});
+window.remotehand.onEvent("marielle.chat.done",payload=>{if(state.current&&payload&&payload.conversationId===state.current.id&&streamNode)streamNode.classList.remove("streaming-caret")});
+window.remotehand.onEvent("marielle.chat.error",payload=>{if(state.sending)setStatus(payload&&payload.message?payload.message:"Marielle request failed.")});
+window.remotehand.onEvent("files.drop",async payload=>{if(state.sending||!payload||!Array.isArray(payload.paths))return;attachMenu.hidden=true;for(const path of payload.paths){if(state.pendingAttachmentIds.length>=5)break;try{setStatus("Adding dropped attachment…");await addDroppedPath(path)}catch(error){setStatus(String(error));return}}setStatus("")});
+window.remotehand.onEvent("vault.status",payload=>{if(payload&&payload.unlocked===false){state.bootstrapped=false;state.current=null;state.conversations=[];state.models=[];state.attachments=[];state.pendingAttachmentIds=[];state.apiKeyConfigured=false;messages.innerHTML="";chatList.innerHTML="";composer.value="";renderPendingAttachments();settingsModal.hidden=true;attachmentsModal.hidden=true;locked.hidden=false;lockStatus.textContent="Vault locked. Open it again to continue."}});
+
+$("unlockButton").onclick=bootstrap;
+$("newChat").onclick=newConversation;
+$("settingsButton").onclick=openSettings;
+$("settingsClose").onclick=closeSettings;
+$("settingsCancel").onclick=closeSettings;
+$("settingsSave").onclick=commitSettings;
+$("saveKey").onclick=saveKey;
+$("deleteKey").onclick=deleteKey;
+$("attachButton").onclick=event=>{event.stopPropagation();attachMenu.hidden=!attachMenu.hidden};
+$("attachNew").onclick=attachNewFile;
+$("browseSaved").onclick=openAttachmentLibrary;
+$("attachmentsClose").onclick=closeAttachmentLibrary;
+$("attachmentsCancel").onclick=closeAttachmentLibrary;
+$("attachmentsAttach").onclick=attachLibrarySelection;
+$("libraryAddNew").onclick=async()=>{await attachNewFile();if(!attachmentsModal.hidden){librarySelection=new Set(state.pendingAttachmentIds);renderLibrary();loadLibraryPreviews()}};
+attachmentSearch.oninput=()=>{renderLibrary();loadLibraryPreviews()};
+settingsModal.addEventListener("mousedown",event=>{if(event.target===settingsModal)closeSettings()});
+attachmentsModal.addEventListener("mousedown",event=>{if(event.target===attachmentsModal)closeAttachmentLibrary()});
+document.addEventListener("click",event=>{if(!event.target.closest(".attach-wrap"))attachMenu.hidden=true});
+modelSelect.onchange=async()=>{state.settings.selectedModel=modelSelect.value;settingsModel.value=modelSelect.value;try{await saveSettings();setStatus("Model saved.");setTimeout(()=>setStatus(""),1000)}catch(error){setStatus(String(error))}};
+composer.addEventListener("input",resizeComposer);
+composer.addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.shiftKey){event.preventDefault();send()}});
+sendButton.onclick=send;
+document.addEventListener("keydown",event=>{if(event.key==="Escape"){attachMenu.hidden=true;if(!attachmentsModal.hidden)closeAttachmentLibrary();else if(!settingsModal.hidden)closeSettings()}});
+bootstrap();
 </script>
 </body>
 </html>
