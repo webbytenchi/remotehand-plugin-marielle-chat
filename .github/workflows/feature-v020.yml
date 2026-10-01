@@ -1,0 +1,15 @@
+name: Marielle v0.2.0 feature check
+
+on:
+  push:
+    branches:
+      - emma/marielle-v0.2.0-modules
+
+jobs:
+  cargo-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.85.0
+      - name: Run Rust tests
+        run: cargo test
