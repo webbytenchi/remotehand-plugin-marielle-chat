@@ -151,7 +151,7 @@ button:hover:not(:disabled){background:var(--remotehand-button-hover,#2a3542)}bu
   <div class="modal debug-modal" role="dialog" aria-modal="true" aria-labelledby="debugTitle">
     <div class="modal-head"><h2 id="debugTitle">Module Trace</h2><button id="debugClose" class="close" aria-label="Close">×</button></div>
     <div id="debugBody" class="modal-body"></div>
-    <div class="modal-foot"><button id="debugDone">Close</button></div>
+    <div class="modal-foot"><button id="debugCopy">Copy trace</button><button id="debugDone">Close</button></div>
   </div>
 </div>
 
@@ -176,9 +176,9 @@ button:hover:not(:disabled){background:var(--remotehand-button-hover,#2a3542)}bu
 
 <script>
 const $=id=>document.getElementById(id);
-const chatList=$("chatList"),messages=$("messages"),composer=$("composer"),sendButton=$("sendButton"),statusEl=$("status"),locked=$("locked"),lockStatus=$("lockStatus"),settingsModal=$("settingsModal"),settingsModel=$("settingsModel"),readAloudVoice=$("readAloudVoice"),voiceStatus=$("voiceStatus"),instructions=$("instructions"),debugMode=$("debugMode"),debugModal=$("debugModal"),debugBody=$("debugBody"),attachmentTray=$("attachmentTray"),attachMenu=$("attachMenu"),attachmentsModal=$("attachmentsModal"),libraryGrid=$("libraryGrid"),libraryStatus=$("libraryStatus"),attachmentSearch=$("attachmentSearch"),previewModal=$("previewModal"),previewBody=$("previewBody"),previewName=$("previewName"),sidebarToggle=$("sidebarToggle"),sidebarBackdrop=$("sidebarBackdrop"),firstRun=$("firstRun"),firstRunApiKey=$("firstRunApiKey"),firstRunStatus=$("firstRunStatus"),firstRunSave=$("firstRunSave"),contextUsage=$("contextUsage"),contextUsageText=$("contextUsageText"),contextUsageFill=$("contextUsageFill"),moduleList=$("moduleList"),moduleStatus=$("moduleStatus");
+const chatList=$("chatList"),messages=$("messages"),composer=$("composer"),sendButton=$("sendButton"),statusEl=$("status"),locked=$("locked"),lockStatus=$("lockStatus"),settingsModal=$("settingsModal"),settingsModel=$("settingsModel"),readAloudVoice=$("readAloudVoice"),voiceStatus=$("voiceStatus"),instructions=$("instructions"),debugMode=$("debugMode"),debugModal=$("debugModal"),debugBody=$("debugBody"),debugCopy=$("debugCopy"),attachmentTray=$("attachmentTray"),attachMenu=$("attachMenu"),attachmentsModal=$("attachmentsModal"),libraryGrid=$("libraryGrid"),libraryStatus=$("libraryStatus"),attachmentSearch=$("attachmentSearch"),previewModal=$("previewModal"),previewBody=$("previewBody"),previewName=$("previewName"),sidebarToggle=$("sidebarToggle"),sidebarBackdrop=$("sidebarBackdrop"),firstRun=$("firstRun"),firstRunApiKey=$("firstRunApiKey"),firstRunStatus=$("firstRunStatus"),firstRunSave=$("firstRunSave"),contextUsage=$("contextUsage"),contextUsageText=$("contextUsageText"),contextUsageFill=$("contextUsageFill"),moduleList=$("moduleList"),moduleStatus=$("moduleStatus");
 let state={bootstrapped:false,apiKeyConfigured:false,settings:{selectedModel:"",sidebarCollapsed:false,readAloudVoice:"",debugMode:false},userInstructions:"",conversations:[],current:null,models:[],attachments:[],modules:[],pendingAttachmentIds:[],sending:false,context:{inputTokens:0,loading:false,available:true}};
-let streamNode=null,streamText="",librarySelection=new Set(),speakingButton=null,previewCache=new Map();
+let streamNode=null,streamText="",librarySelection=new Set(),speakingButton=null,previewCache=new Map(),currentDebugTraceText="";
 
 function escapeHtml(value){return String(value).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 const ICONS={
@@ -317,8 +317,23 @@ function moduleUsageTooltip(item){
   const elapsed=Number(item&&item.elapsedMs)||0;
   return name+" used "+count+" "+(count===1?"time":"times")+(breakdown?"\nActivities: "+breakdown:"")+(elapsed>0?"\nModule time: "+formatElapsed(elapsed):"");
 }
+function debugTraceText(entries,responseElapsedMs){
+  const lines=["Module Trace","Total response time: "+formatElapsed(responseElapsedMs),"Trace entries: "+entries.length,""];
+  entries.forEach((entry,index)=>{
+    const kind=entry&&entry.kind==="provider"?"Provider turn":"Module/tool";
+    const number=entry&&entry.iteration?" #"+entry.iteration:" #"+(index+1);
+    lines.push(kind+number);
+    lines.push("Elapsed: "+formatElapsed(Number(entry&&entry.elapsedMs)||0));
+    lines.push(JSON.stringify(entry,null,2));
+    lines.push("");
+  });
+  return lines.join("\n").trimEnd();
+}
 function openDebugTrace(trace,responseElapsedMs){
   const entries=Array.isArray(trace)?trace:[];
+  currentDebugTraceText=debugTraceText(entries,responseElapsedMs);
+  debugCopy.textContent="Copy trace";
+  debugCopy.disabled=false;
   debugBody.innerHTML="";
   const warning=document.createElement("div");warning.className="debug-warning";warning.textContent="Debug trace shows observable provider/module traffic only. Marielle does not add provider or Vault credentials to the trace, but tool arguments and results may themselves contain sensitive information.";debugBody.appendChild(warning);
   const summary=document.createElement("div");summary.className="debug-trace-summary";summary.textContent="Total response time: "+formatElapsed(responseElapsedMs)+" · Trace entries: "+entries.length;debugBody.appendChild(summary);
@@ -334,7 +349,20 @@ function openDebugTrace(trace,responseElapsedMs){
   if(!entries.length){const empty=document.createElement("div");empty.className="status";empty.textContent="No debug trace was recorded for this reply.";debugBody.appendChild(empty)}
   debugModal.hidden=false;
 }
-function closeDebugTrace(){debugModal.hidden=true;debugBody.innerHTML=""}
+async function copyDebugTrace(){
+  if(!currentDebugTraceText)return;
+  const old=debugCopy.textContent;
+  debugCopy.disabled=true;
+  try{
+    await request("clipboard.copy",{text:currentDebugTraceText});
+    debugCopy.textContent="Copied!";
+    setTimeout(()=>{if(!debugModal.hidden){debugCopy.textContent=old;debugCopy.disabled=false}},1200);
+  }catch(error){
+    debugCopy.disabled=false;
+    setStatus(String(error));
+  }
+}
+function closeDebugTrace(){debugModal.hidden=true;debugBody.innerHTML="";currentDebugTraceText="";debugCopy.textContent="Copy trace";debugCopy.disabled=false}
 function addMessage(role,text,attachmentIds=[],streaming=false,autoScroll=true,moduleUsage=[],responseElapsedMs=0,debugTrace=[]){
   const row=document.createElement("article");row.className="message "+(role==="assistant"?"assistant":"user");
   row.innerHTML='<div class="avatar">'+avatarIcon(role)+'</div><div class="message-body"><div class="message-role">'+(role==="assistant"?"Marielle":"You")+'</div><div class="message-text'+(streaming?" streaming-caret":"")+'"></div></div>';
@@ -568,7 +596,7 @@ $("settingsButton").onclick=openSettings;
 $("settingsClose").onclick=closeSettings;
 $("settingsCancel").onclick=closeSettings;
 $("settingsSave").onclick=commitSettings;
-$("debugClose").onclick=closeDebugTrace;$("debugDone").onclick=closeDebugTrace;debugModal.addEventListener("mousedown",event=>{if(event.target===debugModal)closeDebugTrace()});
+$("debugClose").onclick=closeDebugTrace;$("debugDone").onclick=closeDebugTrace;debugCopy.onclick=copyDebugTrace;debugModal.addEventListener("mousedown",event=>{if(event.target===debugModal)closeDebugTrace()});
 $("saveKey").onclick=saveKey;
 $("deleteKey").onclick=deleteKey;
 $("installModule").onclick=installModule;$("refreshModules").onclick=async()=>{moduleStatus.textContent="Refreshing modules…";$("refreshModules").disabled=true;try{await refreshModules();moduleStatus.textContent=""}catch(error){moduleStatus.textContent=String(error)}finally{$("refreshModules").disabled=false}};
