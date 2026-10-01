@@ -148,3 +148,5 @@ After the core chat experience is stable:
 - tool/function calling
 - conversation rename/export features
 - stop-generation/cancellation
+
+- compact narrow-width layout keeps chat text readable without horizontal clipping
