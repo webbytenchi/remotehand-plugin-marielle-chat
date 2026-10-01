@@ -112,6 +112,8 @@ See [docs/V0.1.0-SPEC.md](docs/V0.1.0-SPEC.md) for the approved implementation b
 
 Marielle Chat stores selected files encrypted in RemoteHand Vault and keeps a reusable saved-attachment library. Messages reference saved attachment IDs, so attaching the same saved file again does not duplicate the stored file bytes.
 
+For Gemini requests, attachment bytes are read from Vault and sent inline with the request. v0.1.0 does not depend on Gemini Files API persistence, so the durable copy remains the encrypted local Vault blob.
+
 Current first-pass attachment scope:
 
 - PNG/JPEG/WebP images
