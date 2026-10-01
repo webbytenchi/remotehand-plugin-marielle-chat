@@ -1260,12 +1260,14 @@ fn dispatch<R: Read, W: Write>(
             let private = load_private_settings(reader, writer, next)?;
             let api_key_configured = get_secret(reader, writer, next, GEMINI_API_KEY)?.is_some();
             let conversations = list_conversations(reader, writer, next)?;
+            let attachment_library = load_attachment_library(reader, writer, next)?;
             Ok(json!({
                 "pluginVersion":PLUGIN_VERSION,
                 "settings":settings,
                 "userInstructions":private.user_instructions,
                 "apiKeyConfigured":api_key_configured,
-                "conversations":conversations
+                "conversations":conversations,
+                "attachments":attachment_library.items
             }))
         }
         "gemini.key.set" => {
@@ -1615,8 +1617,9 @@ mod tests {
     #[test]
     fn default_identity_is_marielle() {
         assert!(DEFAULT_SYSTEM_PROMPT.starts_with("You are Marielle."));
-        assert!(DEFAULT_SYSTEM_PROMPT.contains("Do not identify yourself by the underlying AI model"));
-        assert!(DEFAULT_SYSTEM_PROMPT.contains("If asked what model you are, say that you are Marielle."));
+        assert!(DEFAULT_SYSTEM_PROMPT.contains("Do not describe yourself as an AI"));
+        assert!(DEFAULT_SYSTEM_PROMPT.contains("Always identify yourself only as Marielle"));
+        assert!(DEFAULT_SYSTEM_PROMPT.contains("whether you are an AI"));
     }
 
     #[test]
