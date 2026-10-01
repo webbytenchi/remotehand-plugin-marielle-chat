@@ -289,13 +289,17 @@ fn get_secret<R: Read, W: Write>(
     next: &mut u64,
     key: &str,
 ) -> Result<Option<String>, String> {
-    let result = call_host(
+    let result = match call_host(
         reader,
         writer,
         next,
         "vault.secret.get",
         json!({"key":key}),
-    )?;
+    ) {
+        Ok(result) => result,
+        Err(error) if error == "Vault secret was not found" => return Ok(None),
+        Err(error) => return Err(error),
+    };
     Ok(result
         .get("secret")
         .and_then(Value::as_str)
