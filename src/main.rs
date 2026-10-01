@@ -1409,6 +1409,14 @@ const MAX_JOB_OUTPUT_BYTES: usize = 256 * 1024;
 const MAX_HTTP_BODY_BYTES: usize = 1024 * 1024;
 const MAX_MEMORY_KEYS: usize = 256;
 const MAX_MEMORY_VALUE_CHARS: usize = 64 * 1024;
+const MAX_MEMORY_HISTORY_ENTRIES: usize = 50;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ModuleMemoryHistoryEntry {
+    version_id: String,
+    replaced_at: u64,
+}
 
 fn read_limited<R: Read>(mut reader: R, limit: usize) -> Result<(Vec<u8>, bool), String> {
     let mut bytes = Vec::new();
@@ -1539,6 +1547,57 @@ fn module_memory_value_key(module_id: &str, key: &str) -> String {
     format!("module/{module_id}/memory/{key}")
 }
 
+fn module_memory_history_index_key(module_id: &str, key: &str) -> String {
+    format!("module/{module_id}/memory-history-index/{key}")
+}
+
+fn module_memory_history_value_key(module_id: &str, key: &str, version_id: &str) -> String {
+    format!("module/{module_id}/memory-history/{key}/{version_id}")
+}
+
+fn load_module_memory_history<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    module_id: &str,
+    key: &str,
+) -> Result<Vec<ModuleMemoryHistoryEntry>, String> {
+    let Some(raw) = get_document(
+        reader,
+        writer,
+        next,
+        &module_memory_history_index_key(module_id, key),
+    )? else {
+        return Ok(Vec::new());
+    };
+    let mut entries: Vec<ModuleMemoryHistoryEntry> = serde_json::from_str(&raw)
+        .map_err(|error| format!("module memory history index is invalid: {error}"))?;
+    entries.sort_by_key(|entry| entry.replaced_at);
+    if entries.len() > MAX_MEMORY_HISTORY_ENTRIES {
+        let remove = entries.len() - MAX_MEMORY_HISTORY_ENTRIES;
+        entries.drain(0..remove);
+    }
+    Ok(entries)
+}
+
+fn save_module_memory_history<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    module_id: &str,
+    key: &str,
+    entries: &[ModuleMemoryHistoryEntry],
+) -> Result<(), String> {
+    let raw = serde_json::to_string(entries).map_err(|error| error.to_string())?;
+    set_document(
+        reader,
+        writer,
+        next,
+        &module_memory_history_index_key(module_id, key),
+        &raw,
+    )
+}
+
 fn load_module_memory_index<R: Read, W: Write>(
     reader: &mut R,
     writer: &mut W,
@@ -1606,15 +1665,53 @@ fn module_memory_job<R: Read, W: Write>(
                 keys.push(key.to_string());
                 keys.sort();
             }
-            set_document(
-                reader,
-                writer,
-                next,
-                &module_memory_value_key(&module.manifest.id, key),
-                value,
-            )?;
+
+            let value_key = module_memory_value_key(&module.manifest.id, key);
+            let previous = get_document(reader, writer, next, &value_key)?;
+            let changed = previous.as_deref().is_some_and(|old| old != value);
+            if let Some(previous_value) = previous.as_deref().filter(|old| *old != value) {
+                let replaced_at = now_ms();
+                let mut history =
+                    load_module_memory_history(reader, writer, next, &module.manifest.id, key)?;
+                let version_id = format!("{replaced_at}-{}", history.len());
+                set_document(
+                    reader,
+                    writer,
+                    next,
+                    &module_memory_history_value_key(
+                        &module.manifest.id,
+                        key,
+                        &version_id,
+                    ),
+                    previous_value,
+                )?;
+                history.push(ModuleMemoryHistoryEntry {
+                    version_id,
+                    replaced_at,
+                });
+                if history.len() > MAX_MEMORY_HISTORY_ENTRIES {
+                    let remove = history.len() - MAX_MEMORY_HISTORY_ENTRIES;
+                    history.drain(0..remove);
+                }
+                save_module_memory_history(
+                    reader,
+                    writer,
+                    next,
+                    &module.manifest.id,
+                    key,
+                    &history,
+                )?;
+            }
+
+            set_document(reader, writer, next, &value_key, value)?;
             save_module_memory_index(reader, writer, next, &module.manifest.id, &keys)?;
-            Ok(json!({"kind":"memory","operation":"save","key":key,"saved":true}))
+            Ok(json!({
+                "kind":"memory",
+                "operation":"save",
+                "key":key,
+                "saved":true,
+                "changed":changed
+            }))
         }
         "get" => {
             if !modules::has_permission(module, "memory.read") {
@@ -1671,6 +1768,52 @@ fn module_memory_job<R: Read, W: Write>(
                 }
             }
             Ok(json!({"kind":"memory","operation":"search","matches":matches}))
+        }
+        "history" => {
+            if !modules::has_permission(module, "memory.read") {
+                return Err(format!(
+                    "module {} does not have memory.read",
+                    module.manifest.id
+                ));
+            }
+            let key = request.get("key").and_then(Value::as_str).unwrap_or("");
+            if !valid_memory_key(key) {
+                return Err("module memory key is invalid".to_string());
+            }
+            let current = get_document(
+                reader,
+                writer,
+                next,
+                &module_memory_value_key(&module.manifest.id, key),
+            )?;
+            let history =
+                load_module_memory_history(reader, writer, next, &module.manifest.id, key)?;
+            let mut prior = Vec::with_capacity(history.len());
+            for entry in history.iter().rev() {
+                let value = get_document(
+                    reader,
+                    writer,
+                    next,
+                    &module_memory_history_value_key(
+                        &module.manifest.id,
+                        key,
+                        &entry.version_id,
+                    ),
+                )?;
+                if let Some(value) = value {
+                    prior.push(json!({
+                        "value":value,
+                        "replacedAt":entry.replaced_at
+                    }));
+                }
+            }
+            Ok(json!({
+                "kind":"memory",
+                "operation":"history",
+                "key":key,
+                "current":current,
+                "history":prior
+            }))
         }
         _ => Err("unsupported module memory operation".to_string()),
     }
@@ -2713,6 +2856,33 @@ mod tests {
         assert_eq!(usage[0].activities[0].count, 2);
         assert_eq!(usage[0].activities[1].activity, "shell");
         assert_eq!(usage[0].activities[1].count, 1);
+    }
+
+    #[test]
+    fn memory_history_keys_are_namespaced_per_module_and_key() {
+        assert_eq!(
+            module_memory_history_index_key("chat2hand", "preferences.shell"),
+            "module/chat2hand/memory-history-index/preferences.shell"
+        );
+        assert_eq!(
+            module_memory_history_value_key(
+                "chat2hand",
+                "preferences.shell",
+                "1234-0"
+            ),
+            "module/chat2hand/memory-history/preferences.shell/1234-0"
+        );
+    }
+
+    #[test]
+    fn memory_history_entry_serializes_timestamp() {
+        let entry = ModuleMemoryHistoryEntry {
+            version_id: "1234-0".to_string(),
+            replaced_at: 1234,
+        };
+        let value = serde_json::to_value(entry).expect("serialize history entry");
+        assert_eq!(value["versionId"], "1234-0");
+        assert_eq!(value["replacedAt"], 1234);
     }
 
     #[test]
