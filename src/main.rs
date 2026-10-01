@@ -2956,7 +2956,7 @@ mod tests {
                 permissions: vec!["messages.inspect".to_string()],
                 runtime: modules::ModuleRuntime {
                     kind: "executable".to_string(),
-                    entrypoints: HashMap::new(),
+                    entrypoints: std::collections::HashMap::new(),
                 },
             },
             directory: PathBuf::new(),
