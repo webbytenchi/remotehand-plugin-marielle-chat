@@ -1,6 +1,6 @@
 # RemoteHand Marielle Chat
 
-Marielle Chat is a RemoteHand-native AI assistant plugin.
+Marielle Chat is a RemoteHand-native conversational companion plugin.
 
 Repository: `webbytenchi/remotehand-plugin-marielle-chat`
 
@@ -12,14 +12,20 @@ The first provider is Gemini, but Marielle's identity is deliberately independen
 
 ## v0.1.0 scope
 
-- built-in Marielle identity: “You are Marielle, a warm and helpful AI companion.”
+- provider-independent built-in Marielle identity
+- default user instructions: “Be a warm and helpful companion.”
 - optional user-editable instructions layered on top of the Marielle identity
 - Gemini as the first provider
 - Gemini API key stored in RemoteHand Vault
 - dynamic Gemini model discovery and model selector
 - streamed Gemini responses
 - encrypted local conversation history in RemoteHand Vault
+- encrypted saved attachment library and Vault blob storage
+- image/PDF/common text and code attachments
+- saved attachment browsing and reuse
+- native drag-and-drop attachment intake
 - Markdown and code rendering
+- whole-reply and code-block copy actions
 - RemoteHand theme integration
 - Vault lock redaction
 
@@ -49,6 +55,8 @@ The following are stored through RemoteHand Vault:
 - conversation catalog
 - conversation messages/history
 - optional user instructions
+- saved attachment library metadata
+- saved attachment file bytes through encrypted Vault blobs
 
 The plugin never receives the Vault passphrase or core Vault key.
 
@@ -65,7 +73,11 @@ v0.1.0 declares:
 - `vault.secrets.write`
 - `vault.documents.read`
 - `vault.documents.write`
+- `vault.blobs.read`
+- `vault.blobs.write`
 - `vault.access.request`
+- `files.open`
+- `clipboard.write`
 - `storage.plugin`
 
 Plugin API remains **v1**.
@@ -96,13 +108,26 @@ emma-marielle-v0.1.0-foundation
 
 See [docs/V0.1.0-SPEC.md](docs/V0.1.0-SPEC.md) for the approved implementation boundary and privacy/storage model.
 
+## v0.1.0 attachment behavior
+
+Marielle Chat stores selected files encrypted in RemoteHand Vault and keeps a reusable saved-attachment library. Messages reference saved attachment IDs, so attaching the same saved file again does not duplicate the stored file bytes.
+
+Current first-pass attachment scope:
+
+- PNG/JPEG/WebP images
+- PDFs
+- common text and source-code files
+- up to 5 attachments per message
+- up to 20 MiB per file
+- up to 40 MiB total per message
+
 ## Planned later work
 
 After the core chat experience is stable:
 
 - additional providers such as Ollama or OpenAI
 - saved prompt/persona profiles
-- attachments and multimodal chat
+- audio/video attachments
 - tool/function calling
 - conversation rename/export features
 - stop-generation/cancellation
