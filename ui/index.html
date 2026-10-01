@@ -12,7 +12,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 input,select,textarea{border:1px solid var(--remotehand-border,#3d4a58);background:var(--remotehand-input-background,#0e141a);border-radius:7px;outline:0}
 button{border:1px solid var(--remotehand-border,#3d4a58);background:var(--remotehand-button-background,#232c37);color:var(--remotehand-text,#eef3f8);border-radius:7px;padding:6px 10px;cursor:pointer}
 button:hover:not(:disabled){background:var(--remotehand-button-hover,#2a3542)}button:disabled{opacity:.45;cursor:default}
-.app{height:100%;min-height:0;display:grid;grid-template-columns:240px minmax(0,1fr);overflow:hidden}
+.app{height:100%;min-height:0;display:grid;grid-template-columns:240px minmax(0,1fr);overflow:hidden;transition:grid-template-columns .16s ease}.app.sidebar-collapsed{grid-template-columns:0 minmax(0,1fr)}.app.sidebar-collapsed .sidebar{visibility:hidden;border-right:0}
 .sidebar{border-right:1px solid var(--remotehand-border,#303a46);background:var(--remotehand-surface,#121820);display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
 .brand{height:58px;display:flex;align-items:center;gap:10px;padding:0 14px;border-bottom:1px solid var(--remotehand-border,#303a46)}
 .brand-mark{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--remotehand-accent-surface,#263d5d);border:1px solid var(--remotehand-accent-border,#4f78a8);font-weight:700}
@@ -22,7 +22,7 @@ button:hover:not(:disabled){background:var(--remotehand-button-hover,#2a3542)}bu
 .chat-row:hover{background:var(--remotehand-surface-raised,#1b232d);color:var(--remotehand-text,#edf3f8)}.chat-row.active{background:var(--remotehand-accent-surface,#203653);color:var(--remotehand-text,#fff)}
 .sidebar-foot{margin-top:auto;border-top:1px solid var(--remotehand-border,#303a46);padding:9px}.side-action{width:100%;border-color:transparent;background:transparent;text-align:left;padding:8px 9px;color:var(--remotehand-muted-text,#aeb9c5)}
 .main{min-width:0;min-height:0;height:100%;overflow:hidden;display:grid;grid-template-rows:58px minmax(0,1fr) auto;background:var(--remotehand-background,#0f141a)}
-.header{display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--remotehand-border,#303a46);background:var(--remotehand-surface,#121820)}
+.header{display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--remotehand-border,#303a46);background:var(--remotehand-surface,#121820)}.header-icon{width:32px;height:32px;padding:0;display:grid;place-items:center;border-color:transparent;background:transparent;color:var(--remotehand-muted-text,#9aa8b8)}.header-icon:hover{color:var(--remotehand-text,#edf3f8)}
 .header-title{font-weight:650;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.model-wrap{margin-left:auto;display:flex;align-items:center;gap:7px}.model-wrap label{color:var(--remotehand-muted-text,#9aa8b8);font-size:12px}.model-wrap select{max-width:260px;height:32px;padding:0 8px}
 .messages{min-height:0;overflow:auto;padding:28px max(22px,calc((100% - 860px)/2))}
 .empty{min-height:100%;display:grid;place-items:center;text-align:center;color:var(--remotehand-muted-text,#9aa8b8)}.empty-card{max-width:520px;padding:32px}.empty-card .orb{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;margin:0 auto 16px;background:var(--remotehand-accent-surface,#223a59);border:1px solid var(--remotehand-accent-border,#557eae);font-size:23px;font-weight:700}.empty-card h2{margin:0 0 8px;color:var(--remotehand-text,#edf3f8)}
@@ -31,9 +31,9 @@ button:hover:not(:disabled){background:var(--remotehand-button-hover,#2a3542)}bu
 .message-text h1,.message-text h2,.message-text h3{line-height:1.25;margin:14px 0 7px}.message-text p{margin:0 0 10px}.message-text ul,.message-text ol{margin:6px 0 10px 22px;padding:0}.message-text blockquote{margin:8px 0;padding:4px 0 4px 12px;border-left:3px solid var(--remotehand-accent-border,#557eae);color:var(--remotehand-muted-text,#b4bec9)}
 .message-text code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;background:var(--remotehand-surface-raised,#1b232d);border:1px solid var(--remotehand-border,#303a46);border-radius:4px;padding:1px 4px}
 .message-text pre{position:relative;overflow:auto;background:var(--remotehand-surface,#121820);border:1px solid var(--remotehand-border,#303a46);border-radius:8px;padding:34px 12px 12px}.message-text pre code{border:0;padding:0;background:transparent}
-.code-copy{position:absolute;right:6px;top:6px;font-size:11px;padding:3px 7px;opacity:0;transition:opacity .12s ease}.message-text pre:hover .code-copy,.code-copy:focus-visible{opacity:1}
-.message-actions{display:flex;gap:5px;margin-top:7px;min-height:25px}.message-action{font-size:11px;padding:3px 7px;border-color:transparent;background:transparent;color:var(--remotehand-muted-text,#9aa8b8);opacity:.25}.message:hover .message-action,.message-action:focus-visible{opacity:1}
-.message-attachments,.attachment-tray{display:flex;gap:6px;flex-wrap:wrap}.message-attachments{margin:8px 0 2px}.attachment-pill{display:flex;align-items:center;gap:6px;max-width:260px;padding:5px 7px;border:1px solid var(--remotehand-border,#34404d);border-radius:7px;background:var(--remotehand-surface-raised,#171f28);color:var(--remotehand-muted-text,#b4bec9);font-size:11px}.attachment-pill-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.attachment-remove{border:0;background:transparent;padding:0 2px;color:var(--remotehand-muted-text,#9aa8b8)}
+.code-copy{position:absolute;right:6px;top:6px;width:28px;height:28px;padding:0;display:grid;place-items:center;opacity:0;transition:opacity .12s ease}.message-text pre:hover .code-copy,.code-copy:focus-visible{opacity:1}
+.icon-button svg{width:15px;height:15px;display:block}.message-actions{display:flex;gap:3px;margin-top:7px;min-height:28px}.message-action{width:28px;height:28px;padding:0;display:grid;place-items:center;border-color:transparent;background:transparent;color:var(--remotehand-muted-text,#9aa8b8);opacity:.25}.message:hover .message-action,.message-action:focus-visible{opacity:1}
+.message-attachments,.attachment-tray{display:flex;gap:6px;flex-wrap:wrap}.message-attachments{margin:8px 0 2px}.message-image-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,180px));gap:7px;width:min(100%,560px)}.message-image-card{min-width:0;border:1px solid var(--remotehand-border,#34404d);border-radius:8px;background:var(--remotehand-surface-raised,#171f28);overflow:hidden;cursor:pointer}.message-image-thumb{height:112px;display:grid;place-items:center;color:var(--remotehand-muted-text,#9aa8b8);background:var(--remotehand-background,#0f141a);overflow:hidden}.message-image-thumb img{width:100%;height:100%;object-fit:cover}.message-image-name{padding:6px 7px;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.attachment-pill{display:flex;align-items:center;gap:6px;max-width:260px;padding:5px 7px;border:1px solid var(--remotehand-border,#34404d);border-radius:7px;background:var(--remotehand-surface-raised,#171f28);color:var(--remotehand-muted-text,#b4bec9);font-size:11px}.attachment-pill-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.attachment-remove{border:0;background:transparent;padding:0 2px;color:var(--remotehand-muted-text,#9aa8b8)}
 .streaming-caret::after{content:"";display:inline-block;width:7px;height:15px;margin-left:3px;vertical-align:-2px;background:var(--remotehand-accent,#79a9e8);animation:blink .8s steps(1) infinite}@keyframes blink{50%{opacity:0}}
 .composer-shell{padding:10px max(16px,calc((100% - 900px)/2)) 14px;background:linear-gradient(transparent,var(--remotehand-background,#0f141a) 26%)}.attachment-tray{padding:0 2px 7px}.composer{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:end;gap:8px;padding:8px;border:1px solid var(--remotehand-border,#35404c);border-radius:12px;background:var(--remotehand-surface-raised,#171f28);box-shadow:0 8px 28px rgba(0,0,0,.16)}
 .composer textarea{resize:none;min-height:42px;max-height:180px;border:0;outline:0;background:transparent;padding:10px 9px}.send,.attach-button{width:40px;height:40px;padding:0;border-radius:9px}.send{background:var(--remotehand-accent-surface,#234266);border-color:var(--remotehand-accent-border,#5a84b3);font-size:18px}.attach-button{font-size:18px}
@@ -48,7 +48,7 @@ button:hover:not(:disabled){background:var(--remotehand-button-hover,#2a3542)}bu
 .library-tools{display:flex;gap:8px}.library-tools input{flex:1;padding:8px 9px}.library-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:9px}.library-empty{padding:30px;text-align:center;color:var(--remotehand-muted-text,#9aa8b8)}
 .library-card{position:relative;min-width:0;border:1px solid var(--remotehand-border,#34404d);border-radius:9px;background:var(--remotehand-background,#0f141a);overflow:hidden;cursor:pointer}.library-card.selected{outline:2px solid var(--remotehand-accent-border,#5a84b3);background:var(--remotehand-accent-surface,#1d324b)}
 .library-thumb{height:96px;display:grid;place-items:center;background:var(--remotehand-surface-raised,#171f28);color:var(--remotehand-muted-text,#9aa8b8);font-size:22px;overflow:hidden}.library-thumb img{width:100%;height:100%;object-fit:cover}.library-meta{padding:8px}.library-name{font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.library-sub{font-size:10px;color:var(--remotehand-muted-text,#9aa8b8);margin-top:3px}.library-check{position:absolute;left:7px;top:7px;width:19px;height:19px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--remotehand-border,#485665);background:var(--remotehand-surface,#121820);font-size:11px}.library-card.selected .library-check{background:var(--remotehand-accent-surface,#234266);border-color:var(--remotehand-accent-border,#5a84b3)}.library-delete{position:absolute;right:6px;top:6px;padding:2px 6px;font-size:12px;opacity:.2}.library-card:hover .library-delete,.library-delete:focus-visible{opacity:1}
-.library-status{font-size:11px;color:var(--remotehand-muted-text,#9aa8b8);min-height:16px}
+.library-status{font-size:11px;color:var(--remotehand-muted-text,#9aa8b8);min-height:16px}.preview-modal{width:min(960px,96vw);max-height:92vh;overflow:hidden}.preview-body{padding:12px;display:grid;place-items:center;min-height:220px;background:var(--remotehand-background,#0f141a)}.preview-body img{max-width:100%;max-height:78vh;object-fit:contain}.preview-name{font-size:12px;color:var(--remotehand-muted-text,#9aa8b8);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:12px}
 @media(max-width:720px){.app{grid-template-columns:180px minmax(0,1fr)}.model-wrap label{display:none}.model-wrap select{max-width:170px}.messages{padding-left:18px;padding-right:18px}}
 @media(max-width:560px){.app{grid-template-columns:1fr}.sidebar{display:none}.messages{padding:18px 12px}.composer-shell{padding-left:10px;padding-right:10px}}
 </style>
@@ -63,7 +63,7 @@ button:hover:not(:disabled){background:var(--remotehand-button-hover,#2a3542)}bu
   <div class="sidebar-foot"><button id="settingsButton" class="side-action">⚙ Settings</button></div>
 </aside>
 <main class="main">
-  <header class="header"><div id="headerTitle" class="header-title">Marielle Chat</div><div class="model-wrap"><label for="modelSelect">Model</label><select id="modelSelect" disabled><option value="">Configure Gemini</option></select></div></header>
+  <header class="header"><button id="sidebarToggle" class="header-icon icon-button" title="Hide sidebar" aria-label="Hide sidebar"></button><div id="headerTitle" class="header-title">Marielle Chat</div><div class="model-wrap"><label for="modelSelect">Model</label><select id="modelSelect" disabled><option value="">Configure Gemini</option></select></div></header>
   <section id="messages" class="messages"></section>
   <div class="composer-shell">
     <div id="attachmentTray" class="attachment-tray" hidden></div>
@@ -111,13 +111,27 @@ button:hover:not(:disabled){background:var(--remotehand-button-hover,#2a3542)}bu
   </div>
 </div>
 
+<div id="previewModal" class="modal-backdrop" hidden>
+  <div class="modal preview-modal" role="dialog" aria-modal="true" aria-labelledby="previewName">
+    <div class="modal-head"><div id="previewName" class="preview-name">Image preview</div><button id="previewClose" class="close" aria-label="Close">×</button></div>
+    <div id="previewBody" class="preview-body"></div>
+  </div>
+</div>
+
 <script>
 const $=id=>document.getElementById(id);
-const chatList=$("chatList"),messages=$("messages"),composer=$("composer"),sendButton=$("sendButton"),statusEl=$("status"),locked=$("locked"),lockStatus=$("lockStatus"),modelSelect=$("modelSelect"),settingsModal=$("settingsModal"),settingsModel=$("settingsModel"),instructions=$("instructions"),attachmentTray=$("attachmentTray"),attachMenu=$("attachMenu"),attachmentsModal=$("attachmentsModal"),libraryGrid=$("libraryGrid"),libraryStatus=$("libraryStatus"),attachmentSearch=$("attachmentSearch");
-let state={bootstrapped:false,apiKeyConfigured:false,settings:{selectedModel:""},userInstructions:"",conversations:[],current:null,models:[],attachments:[],pendingAttachmentIds:[],sending:false};
-let streamNode=null,streamText="",librarySelection=new Set();
+const chatList=$("chatList"),messages=$("messages"),composer=$("composer"),sendButton=$("sendButton"),statusEl=$("status"),locked=$("locked"),lockStatus=$("lockStatus"),modelSelect=$("modelSelect"),settingsModal=$("settingsModal"),settingsModel=$("settingsModel"),instructions=$("instructions"),attachmentTray=$("attachmentTray"),attachMenu=$("attachMenu"),attachmentsModal=$("attachmentsModal"),libraryGrid=$("libraryGrid"),libraryStatus=$("libraryStatus"),attachmentSearch=$("attachmentSearch"),previewModal=$("previewModal"),previewBody=$("previewBody"),previewName=$("previewName"),sidebarToggle=$("sidebarToggle");
+let state={bootstrapped:false,apiKeyConfigured:false,settings:{selectedModel:"",sidebarCollapsed:false},userInstructions:"",conversations:[],current:null,models:[],attachments:[],pendingAttachmentIds:[],sending:false};
+let streamNode=null,streamText="",librarySelection=new Set(),speakingButton=null,previewCache=new Map();
 
 function escapeHtml(value){return String(value).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+const ICONS={
+  copy:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>',
+  check:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  speaker:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9v6h4l5 4V5L9 9H5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M17 9.5a4 4 0 0 1 0 5M19 7a7 7 0 0 1 0 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  stop:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor"/></svg>',
+  sidebar:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M9 4v16" stroke="currentColor" stroke-width="1.7"/></svg>'
+};
 function markdown(source){
   let text=escapeHtml(source||""),fences=[];
   text=text.replace(/\x60\x60\x60(?:[^\n]*)\n?([\s\S]*?)\x60\x60\x60/g,(_,code)=>"@@FENCE"+(fences.push("<pre><code>"+code.replace(/^\n|\n$/g,"")+"</code></pre>")-1)+"@@");
@@ -132,12 +146,20 @@ function resizeComposer(){composer.style.height="auto";composer.style.height=Mat
 function formatBytes(value){const n=Number(value)||0;if(n<1024)return n+" B";if(n<1024*1024)return (n/1024).toFixed(n<10*1024?1:0)+" KiB";return (n/1024/1024).toFixed(n<10*1024*1024?1:0)+" MiB"}
 function attachmentById(id){return state.attachments.find(item=>item.id===id)||null}
 function attachmentIcon(item){return item&&item.mediaType&&item.mediaType.startsWith("image/")?"▧":item&&item.mediaType==="application/pdf"?"PDF":"DOC"}
-async function copyText(text,button){try{await request("clipboard.copy",{text:String(text||"")});if(button){const old=button.textContent;button.textContent="✓ Copied";setTimeout(()=>button.textContent=old,1000)}}catch(error){setStatus(String(error))}}
+async function copyText(text,button){try{await request("clipboard.copy",{text:String(text||"")});if(button){const old=button.innerHTML;button.innerHTML=ICONS.check;setTimeout(()=>button.innerHTML=old,1000)}}catch(error){setStatus(String(error))}}
+function updateSidebar(){const collapsed=!!state.settings.sidebarCollapsed;document.querySelector(".app").classList.toggle("sidebar-collapsed",collapsed);sidebarToggle.innerHTML=ICONS.sidebar;sidebarToggle.title=collapsed?"Show sidebar":"Hide sidebar";sidebarToggle.setAttribute("aria-label",collapsed?"Show sidebar":"Hide sidebar")}
+async function toggleSidebar(){state.settings.sidebarCollapsed=!state.settings.sidebarCollapsed;updateSidebar();try{await saveSettings()}catch(error){state.settings.sidebarCollapsed=!state.settings.sidebarCollapsed;updateSidebar();setStatus(String(error))}}
+function stopSpeaking(){if("speechSynthesis" in window)window.speechSynthesis.cancel();if(speakingButton){speakingButton.innerHTML=ICONS.speaker;speakingButton.title="Read aloud";speakingButton.setAttribute("aria-label","Read aloud")}speakingButton=null}
+function plainSpeechText(text){const holder=document.createElement("div");holder.innerHTML=markdown(text);return (holder.textContent||text||"").trim()}
+function readAloud(text,button){if(!("speechSynthesis" in window)){setStatus("Read aloud is not available in this WebView.");return}if(speakingButton===button){stopSpeaking();return}stopSpeaking();const spoken=plainSpeechText(text);if(!spoken)return;const utterance=new SpeechSynthesisUtterance(spoken);speakingButton=button;button.innerHTML=ICONS.stop;button.title="Stop reading";button.setAttribute("aria-label","Stop reading");utterance.onend=()=>{if(speakingButton===button)stopSpeaking()};utterance.onerror=()=>{if(speakingButton===button)stopSpeaking()};window.speechSynthesis.speak(utterance)}
+async function getAttachmentPreview(id){if(previewCache.has(id))return previewCache.get(id);const pending=request("attachment.preview",{id}).then(result=>result.preview||null).catch(()=>null);previewCache.set(id,pending);return pending}
+async function openImagePreview(item){previewName.textContent=item.name;previewBody.textContent="Loading preview…";previewModal.hidden=false;const preview=await getAttachmentPreview(item.id);if(previewModal.hidden)return;if(!preview||!preview.data){previewBody.textContent="Preview unavailable.";return}const img=document.createElement("img");img.alt=item.name;img.src="data:"+preview.mediaType+";base64,"+preview.data;previewBody.innerHTML="";previewBody.appendChild(img)}
+function closeImagePreview(){previewModal.hidden=true;previewBody.innerHTML=""}
 function enhanceCodeCopy(body){
   for(const pre of body.querySelectorAll("pre")){
     if(pre.querySelector(".code-copy"))continue;
     const code=pre.querySelector("code");if(!code)continue;
-    const button=document.createElement("button");button.className="code-copy";button.type="button";button.textContent="Copy";button.title="Copy code";
+    const button=document.createElement("button");button.className="code-copy icon-button";button.type="button";button.innerHTML=ICONS.copy;button.title="Copy code";button.setAttribute("aria-label","Copy code");
     button.onclick=event=>{event.stopPropagation();copyText(code.textContent||"",button)};
     pre.appendChild(button);
   }
@@ -145,7 +167,13 @@ function enhanceCodeCopy(body){
 function renderMessageAttachments(container,ids){
   const valid=(ids||[]).map(attachmentById).filter(Boolean);if(!valid.length)return;
   const wrap=document.createElement("div");wrap.className="message-attachments";
-  for(const item of valid){const pill=document.createElement("div");pill.className="attachment-pill";pill.title=item.name+" · "+formatBytes(item.size);pill.innerHTML='<span>'+escapeHtml(attachmentIcon(item))+'</span><span class="attachment-pill-name">'+escapeHtml(item.name)+'</span>';wrap.appendChild(pill)}
+  const images=valid.filter(item=>item.mediaType&&item.mediaType.startsWith("image/")),others=valid.filter(item=>!item.mediaType||!item.mediaType.startsWith("image/"));
+  if(images.length){
+    const grid=document.createElement("div");grid.className="message-image-grid";
+    for(const item of images){const card=document.createElement("button");card.type="button";card.className="message-image-card";card.title="Preview "+item.name;card.innerHTML='<div class="message-image-thumb">'+escapeHtml(attachmentIcon(item))+'</div><div class="message-image-name">'+escapeHtml(item.name)+'</div>';card.onclick=()=>openImagePreview(item);grid.appendChild(card);const thumb=card.querySelector(".message-image-thumb");getAttachmentPreview(item.id).then(preview=>{if(!preview||!preview.data||!thumb.isConnected)return;const img=document.createElement("img");img.alt=item.name;img.src="data:"+preview.mediaType+";base64,"+preview.data;thumb.innerHTML="";thumb.appendChild(img)})}
+    wrap.appendChild(grid);
+  }
+  for(const item of others){const pill=document.createElement("div");pill.className="attachment-pill";pill.title=item.name+" · "+formatBytes(item.size);pill.innerHTML='<span>'+escapeHtml(attachmentIcon(item))+'</span><span class="attachment-pill-name">'+escapeHtml(item.name)+'</span>';wrap.appendChild(pill)}
   container.appendChild(wrap);
 }
 function renderList(){
@@ -164,7 +192,7 @@ function addMessage(role,text,attachmentIds=[],streaming=false,autoScroll=true){
   const body=row.querySelector(".message-text");body.innerHTML=role==="assistant"?markdown(text):escapeHtml(text).replace(/\n/g,"<br>");
   enhanceCodeCopy(body);
   const bodyWrap=row.querySelector(".message-body");renderMessageAttachments(bodyWrap,attachmentIds);
-  if(role==="assistant"&&!streaming){const actions=document.createElement("div");actions.className="message-actions";const copy=document.createElement("button");copy.className="message-action";copy.type="button";copy.textContent="Copy reply";copy.onclick=()=>copyText(text,copy);actions.appendChild(copy);bodyWrap.appendChild(actions)}
+  if(role==="assistant"&&!streaming){const actions=document.createElement("div");actions.className="message-actions";const read=document.createElement("button");read.className="message-action icon-button";read.type="button";read.innerHTML=ICONS.speaker;read.title="Read aloud";read.setAttribute("aria-label","Read aloud");read.onclick=()=>readAloud(text,read);const copy=document.createElement("button");copy.className="message-action icon-button";copy.type="button";copy.innerHTML=ICONS.copy;copy.title="Copy reply";copy.setAttribute("aria-label","Copy reply");copy.onclick=()=>copyText(text,copy);actions.append(read,copy);bodyWrap.appendChild(actions)}
   messages.appendChild(row);if(streaming)streamNode=body;if(autoScroll)scrollBottom();return body;
 }
 function renderHeader(){$("headerTitle").textContent=state.current?state.current.title:"Marielle Chat"}
@@ -182,7 +210,7 @@ async function bootstrap(){
   lockStatus.textContent="Opening Vault…";
   try{
     const result=await request("marielle.bootstrap");
-    state.bootstrapped=true;state.apiKeyConfigured=!!result.apiKeyConfigured;state.settings=result.settings||{selectedModel:""};state.userInstructions=result.userInstructions||"";state.conversations=result.conversations||[];state.attachments=result.attachments||[];state.current=null;state.pendingAttachmentIds=[];
+    state.bootstrapped=true;state.apiKeyConfigured=!!result.apiKeyConfigured;state.settings=result.settings||{selectedModel:"",sidebarCollapsed:false};updateSidebar();state.userInstructions=result.userInstructions||"";state.conversations=result.conversations||[];state.attachments=result.attachments||[];state.current=null;state.pendingAttachmentIds=[];
     locked.hidden=true;$("keyStatus").textContent=state.apiKeyConfigured?"Gemini API key is stored in Vault.":"No Gemini API key is configured.";$("deleteKey").disabled=!state.apiKeyConfigured;instructions.value=state.userInstructions;
     renderPendingAttachments();renderList();renderMessages();renderHeader();await refreshModels({saveDefault:true});if(state.conversations.length)await loadConversation(state.conversations[0].id);composer.focus();
   }catch(error){state.bootstrapped=false;locked.hidden=false;lockStatus.textContent=String(error)}
@@ -217,7 +245,7 @@ function renderLibrary(){
     const card=document.createElement("div");card.className="library-card"+(librarySelection.has(item.id)?" selected":"");card.dataset.id=item.id;
     card.innerHTML='<div class="library-check">'+(librarySelection.has(item.id)?"✓":"")+'</div><button class="library-delete" type="button" title="Delete saved attachment">×</button><div class="library-thumb" data-preview="'+escapeHtml(item.id)+'">'+escapeHtml(attachmentIcon(item))+'</div><div class="library-meta"><div class="library-name" title="'+escapeHtml(item.name)+'">'+escapeHtml(item.name)+'</div><div class="library-sub">'+escapeHtml(item.mediaType)+' · '+formatBytes(item.size)+'</div></div>';
     card.onclick=event=>{if(event.target.closest(".library-delete"))return;if(librarySelection.has(item.id))librarySelection.delete(item.id);else if(librarySelection.size<5)librarySelection.add(item.id);else{libraryStatus.textContent="Select up to 5 attachments.";return}renderLibrary();loadLibraryPreviews()};
-    card.querySelector(".library-delete").onclick=async event=>{event.stopPropagation();libraryStatus.textContent="Deleting "+item.name+"…";try{await request("attachment.delete",{id:item.id});state.attachments=state.attachments.filter(existing=>existing.id!==item.id);state.pendingAttachmentIds=state.pendingAttachmentIds.filter(id=>id!==item.id);librarySelection.delete(item.id);renderPendingAttachments();renderLibrary();libraryStatus.textContent="Saved attachment deleted."}catch(error){libraryStatus.textContent=String(error)}};
+    card.querySelector(".library-delete").onclick=async event=>{event.stopPropagation();libraryStatus.textContent="Deleting "+item.name+"…";try{await request("attachment.delete",{id:item.id});state.attachments=state.attachments.filter(existing=>existing.id!==item.id);previewCache.delete(item.id);state.pendingAttachmentIds=state.pendingAttachmentIds.filter(id=>id!==item.id);librarySelection.delete(item.id);renderPendingAttachments();renderLibrary();libraryStatus.textContent="Saved attachment deleted."}catch(error){libraryStatus.textContent=String(error)}};
     libraryGrid.appendChild(card);
   }
 }
@@ -227,7 +255,7 @@ async function loadLibraryPreviews(){
     if(attachmentsModal.hidden)return;
     const item=attachmentById(card.dataset.id);if(!item||!item.mediaType.startsWith("image/"))continue;
     const target=card.querySelector(".library-thumb");if(!target||target.querySelector("img"))continue;
-    try{const result=await request("attachment.preview",{id:item.id});if(result.preview&&result.preview.data){const img=document.createElement("img");img.alt=item.name;img.src="data:"+result.preview.mediaType+";base64,"+result.preview.data;target.textContent="";target.appendChild(img)}}catch(ignore){}
+    try{const preview=await getAttachmentPreview(item.id);if(preview&&preview.data){const img=document.createElement("img");img.alt=item.name;img.src="data:"+preview.mediaType+";base64,"+preview.data;target.textContent="";target.appendChild(img)}}catch(ignore){}
   }
 }
 function attachLibrarySelection(){
@@ -252,7 +280,7 @@ async function send(){
     composer.value=draftText;state.pendingAttachmentIds=draftIds.filter(id=>attachmentById(id));renderPendingAttachments();resizeComposer();setStatus(errorMessage);
   }finally{state.sending=false;sendButton.disabled=false;$("attachButton").disabled=false;modelSelect.disabled=!state.models.length;composer.focus()}
 }
-async function saveSettings(){const result=await request("settings.set",{selectedModel:state.settings.selectedModel||"",userInstructions:state.userInstructions||""});state.settings=result.settings||state.settings;if(result.userInstructions!==undefined)state.userInstructions=result.userInstructions}
+async function saveSettings(){const result=await request("settings.set",{selectedModel:state.settings.selectedModel||"",userInstructions:state.userInstructions||"",sidebarCollapsed:!!state.settings.sidebarCollapsed});state.settings=result.settings||state.settings;if(result.userInstructions!==undefined)state.userInstructions=result.userInstructions}
 function openSettings(){instructions.value=state.userInstructions||"";settingsModel.value=state.settings.selectedModel||chooseModel(state.models,"");$("apiKey").value="";$("keyStatus").textContent=state.apiKeyConfigured?"Gemini API key is stored in Vault.":"No Gemini API key is configured.";$("deleteKey").disabled=!state.apiKeyConfigured;settingsModal.hidden=false}
 function closeSettings(){settingsModal.hidden=true}
 async function saveKey(){const value=$("apiKey").value.trim();if(!value){$("keyStatus").textContent="Paste a Gemini API key first.";return}$("saveKey").disabled=true;$("keyStatus").textContent="Saving key to Vault…";try{await request("gemini.key.set",{apiKey:value});$("apiKey").value="";state.apiKeyConfigured=true;$("deleteKey").disabled=false;$("keyStatus").textContent="Gemini API key is stored in Vault.";await refreshModels({saveDefault:true})}catch(error){$("keyStatus").textContent=String(error)}finally{$("saveKey").disabled=false}}
@@ -263,9 +291,9 @@ window.remotehand.onEvent("marielle.chat.delta",payload=>{if(!state.sending||!st
 window.remotehand.onEvent("marielle.chat.done",payload=>{if(state.current&&payload&&payload.conversationId===state.current.id&&streamNode)streamNode.classList.remove("streaming-caret")});
 window.remotehand.onEvent("marielle.chat.error",payload=>{if(state.sending)setStatus(payload&&payload.message?payload.message:"Marielle request failed.")});
 window.remotehand.onEvent("files.drop",async payload=>{if(state.sending||!payload||!Array.isArray(payload.paths))return;attachMenu.hidden=true;for(const path of payload.paths){if(state.pendingAttachmentIds.length>=5)break;try{setStatus("Adding dropped attachment…");await addDroppedPath(path)}catch(error){setStatus(String(error));return}}setStatus("")});
-window.remotehand.onEvent("vault.status",payload=>{if(payload&&payload.unlocked===false){state.bootstrapped=false;state.current=null;state.conversations=[];state.models=[];state.attachments=[];state.pendingAttachmentIds=[];state.apiKeyConfigured=false;messages.innerHTML="";chatList.innerHTML="";composer.value="";renderPendingAttachments();settingsModal.hidden=true;attachmentsModal.hidden=true;locked.hidden=false;lockStatus.textContent="Vault locked. Open it again to continue."}});
+window.remotehand.onEvent("vault.status",payload=>{if(payload&&payload.unlocked===false){stopSpeaking();previewCache.clear();closeImagePreview();state.bootstrapped=false;state.current=null;state.conversations=[];state.models=[];state.attachments=[];state.pendingAttachmentIds=[];state.apiKeyConfigured=false;messages.innerHTML="";chatList.innerHTML="";composer.value="";renderPendingAttachments();settingsModal.hidden=true;attachmentsModal.hidden=true;locked.hidden=false;lockStatus.textContent="Vault locked. Open it again to continue."}});
 
-$("unlockButton").onclick=bootstrap;
+sidebarToggle.onclick=toggleSidebar;sidebarToggle.innerHTML=ICONS.sidebar;$("unlockButton").onclick=bootstrap;
 $("newChat").onclick=newConversation;
 $("settingsButton").onclick=openSettings;
 $("settingsClose").onclick=closeSettings;
@@ -276,19 +304,19 @@ $("deleteKey").onclick=deleteKey;
 $("attachButton").onclick=event=>{event.stopPropagation();attachMenu.hidden=!attachMenu.hidden};
 $("attachNew").onclick=attachNewFile;
 $("browseSaved").onclick=openAttachmentLibrary;
-$("attachmentsClose").onclick=closeAttachmentLibrary;
+$("attachmentsClose").onclick=closeAttachmentLibrary;$("previewClose").onclick=closeImagePreview;
 $("attachmentsCancel").onclick=closeAttachmentLibrary;
 $("attachmentsAttach").onclick=attachLibrarySelection;
 $("libraryAddNew").onclick=async()=>{await attachNewFile();if(!attachmentsModal.hidden){librarySelection=new Set(state.pendingAttachmentIds);renderLibrary();loadLibraryPreviews()}};
 attachmentSearch.oninput=()=>{renderLibrary();loadLibraryPreviews()};
 settingsModal.addEventListener("mousedown",event=>{if(event.target===settingsModal)closeSettings()});
-attachmentsModal.addEventListener("mousedown",event=>{if(event.target===attachmentsModal)closeAttachmentLibrary()});
+attachmentsModal.addEventListener("mousedown",event=>{if(event.target===attachmentsModal)closeAttachmentLibrary()});previewModal.addEventListener("mousedown",event=>{if(event.target===previewModal)closeImagePreview()});
 document.addEventListener("click",event=>{if(!event.target.closest(".attach-wrap"))attachMenu.hidden=true});
 modelSelect.onchange=async()=>{state.settings.selectedModel=modelSelect.value;settingsModel.value=modelSelect.value;try{await saveSettings();setStatus("Model saved.");setTimeout(()=>setStatus(""),1000)}catch(error){setStatus(String(error))}};
 composer.addEventListener("input",resizeComposer);
 composer.addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.shiftKey){event.preventDefault();send()}});
 sendButton.onclick=send;
-document.addEventListener("keydown",event=>{if(event.key==="Escape"){attachMenu.hidden=true;if(!attachmentsModal.hidden)closeAttachmentLibrary();else if(!settingsModal.hidden)closeSettings()}});
+document.addEventListener("keydown",event=>{if(event.key==="Escape"){attachMenu.hidden=true;if(!previewModal.hidden)closeImagePreview();else if(!attachmentsModal.hidden)closeAttachmentLibrary();else if(!settingsModal.hidden)closeSettings()}});
 bootstrap();
 </script>
 </body>
