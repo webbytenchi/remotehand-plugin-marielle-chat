@@ -2641,6 +2641,7 @@ fn dispatch<R: Read, W: Write>(
                             "started",
                         )?;
                         let mut job_result: Option<Value> = None;
+                        let mut job_elapsed_ms = 0u64;
                         let continuation_result = if let Some(text) = intercept.continuation_text.as_ref() {
                             Ok(text.clone())
                         } else {
@@ -2648,6 +2649,7 @@ fn dispatch<R: Read, W: Write>(
                                 .job_request
                                 .as_ref()
                                 .ok_or_else(|| "module interception had no continuation".to_string())?;
+                            let job_started = Instant::now();
                             let result = execute_module_job(
                                 reader,
                                 writer,
@@ -2655,6 +2657,7 @@ fn dispatch<R: Read, W: Write>(
                                 &intercept.module,
                                 request,
                             )?;
+                            job_elapsed_ms = job_started.elapsed().as_millis() as u64;
                             let continuation =
                                 hidden_job_continuation(&intercept.module, request, &result)?;
                             job_result = Some(result);
@@ -2685,6 +2688,7 @@ fn dispatch<R: Read, W: Write>(
                                 "moduleName":intercept.module.manifest.name,
                                 "activity":activity,
                                 "hookElapsedMs":intercept.hook_elapsed_ms,
+                                "jobElapsedMs":job_elapsed_ms,
                                 "elapsedMs":module_elapsed_ms,
                                 "providerControl":candidate,
                                 "jobRequest":intercept.job_request,
@@ -2961,10 +2965,21 @@ mod tests {
                 }],
             }],
             response_elapsed_ms: 3800,
+            debug_trace: vec![json!({
+                "kind":"module",
+                "elapsedMs":14,
+                "jobElapsedMs":7
+            })],
         };
         let value = serde_json::to_value(&message).expect("serialize message timing");
         assert_eq!(value["responseElapsedMs"], 3800);
         assert_eq!(value["moduleUsage"][0]["elapsedMs"], 14);
+        assert_eq!(value["debugTrace"][0]["jobElapsedMs"], 7);
+    }
+
+    #[test]
+    fn debug_mode_defaults_off() {
+        assert!(!Settings::default().debug_mode);
     }
 
     #[test]
