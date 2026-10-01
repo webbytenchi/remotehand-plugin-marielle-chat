@@ -142,7 +142,7 @@ button:hover:not(:disabled){background:var(--remotehand-button-hover,#2a3542)}bu
 <script>
 const $=id=>document.getElementById(id);
 const chatList=$("chatList"),messages=$("messages"),composer=$("composer"),sendButton=$("sendButton"),statusEl=$("status"),locked=$("locked"),lockStatus=$("lockStatus"),modelSelect=$("modelSelect"),settingsModal=$("settingsModal"),settingsModel=$("settingsModel"),readAloudVoice=$("readAloudVoice"),voiceStatus=$("voiceStatus"),instructions=$("instructions"),attachmentTray=$("attachmentTray"),attachMenu=$("attachMenu"),attachmentsModal=$("attachmentsModal"),libraryGrid=$("libraryGrid"),libraryStatus=$("libraryStatus"),attachmentSearch=$("attachmentSearch"),previewModal=$("previewModal"),previewBody=$("previewBody"),previewName=$("previewName"),sidebarToggle=$("sidebarToggle"),firstRun=$("firstRun"),firstRunApiKey=$("firstRunApiKey"),firstRunStatus=$("firstRunStatus"),firstRunSave=$("firstRunSave"),contextUsage=$("contextUsage"),contextUsageText=$("contextUsageText"),contextUsageFill=$("contextUsageFill");
-let state={bootstrapped:false,apiKeyConfigured:false,settings:{selectedModel:"",sidebarCollapsed:false,readAloudVoice:""},userInstructions:"",conversations:[],current:null,models:[],attachments:[],pendingAttachmentIds:[],sending:false,context:{inputTokens:0,loading:false}};
+let state={bootstrapped:false,apiKeyConfigured:false,settings:{selectedModel:"",sidebarCollapsed:false,readAloudVoice:""},userInstructions:"",conversations:[],current:null,models:[],attachments:[],pendingAttachmentIds:[],sending:false,context:{inputTokens:0,loading:false,available:true}};
 let streamNode=null,streamText="",librarySelection=new Set(),speakingButton=null,previewCache=new Map();
 
 function escapeHtml(value){return String(value).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
@@ -169,25 +169,27 @@ function renderContextUsage(){
   const model=selectedModelInfo(),limit=Number(model&&model.inputTokenLimit)||0,tokens=Math.max(0,Number(state.context.inputTokens)||0);
   contextUsage.classList.remove("warning","critical");
   if(!state.apiKeyConfigured||!state.settings.selectedModel){contextUsageText.textContent="—";contextUsageFill.style.width="0%";contextUsage.title="Select a Gemini model to view context usage.";return}
-  if(!limit){contextUsageText.textContent=state.context.loading?"Counting…":(tokens?formatTokens(tokens)+" tokens":"Limit unavailable");contextUsageFill.style.width="0%";contextUsage.title="This model did not report an input token limit.";return}
+  if(state.context.loading){contextUsageText.textContent="Counting…";contextUsageFill.style.width="0%";contextUsage.title="Counting the current Gemini input context.";return}
+  if(!state.context.available){contextUsageText.textContent="Unavailable";contextUsageFill.style.width="0%";contextUsage.title="Gemini context usage could not be counted.";return}
+  if(!limit){contextUsageText.textContent=tokens?formatTokens(tokens)+" tokens":"Limit unavailable";contextUsageFill.style.width="0%";contextUsage.title="This model did not report an input token limit.";return}
   const percent=Math.min(100,(tokens/limit)*100);
-  contextUsageText.textContent=state.context.loading?"Counting…":formatTokens(tokens)+" / "+formatTokens(limit)+" · "+percent.toFixed(1)+"%";
+  contextUsageText.textContent=formatTokens(tokens)+" / "+formatTokens(limit)+" · "+percent.toFixed(1)+"%";
   contextUsageFill.style.width=percent+"%";
   if(percent>=85)contextUsage.classList.add("critical");else if(percent>=70)contextUsage.classList.add("warning");
   contextUsage.title="Gemini input context: "+formatTokens(tokens)+" of "+formatTokens(limit)+" tokens ("+percent.toFixed(1)+"%).";
 }
 async function refreshContextUsage(){
-  const conversation=state.current,model=selectedModelInfo();
-  if(!state.apiKeyConfigured||!conversation||!state.settings.selectedModel){state.context.inputTokens=0;state.context.loading=false;renderContextUsage();return}
-  if(!conversation.messages||!conversation.messages.length){state.context.inputTokens=0;state.context.loading=false;renderContextUsage();return}
-  state.context.loading=true;renderContextUsage();
+  const conversation=state.current;
+  if(!state.apiKeyConfigured||!conversation||!state.settings.selectedModel){state.context={inputTokens:0,loading:false,available:true};renderContextUsage();return}
+  if(!conversation.messages||!conversation.messages.length){state.context={inputTokens:0,loading:false,available:true};renderContextUsage();return}
+  state.context.loading=true;state.context.available=true;renderContextUsage();
   const conversationId=conversation.id,modelId=state.settings.selectedModel;
   try{
     const result=await request("chat.context_usage",{conversationId});
     if(!state.current||state.current.id!==conversationId||state.settings.selectedModel!==modelId)return;
-    state.context.inputTokens=Number(result.inputTokens)||0;
+    state.context.inputTokens=Number(result.inputTokens)||0;state.context.available=true;
   }catch(ignore){
-    if(state.current&&state.current.id===conversationId&&state.settings.selectedModel===modelId)state.context.inputTokens=0;
+    if(state.current&&state.current.id===conversationId&&state.settings.selectedModel===modelId){state.context.inputTokens=0;state.context.available=false}
   }finally{
     if(state.current&&state.current.id===conversationId&&state.settings.selectedModel===modelId){state.context.loading=false;renderContextUsage()}
   }
@@ -268,7 +270,7 @@ function populateModels(){
 async function refreshModels(options={}){
   const saveDefault=!!options.saveDefault;if(!state.apiKeyConfigured){state.models=[];populateModels();return{ok:false,error:"Configure a Gemini API key first."}}
   setStatus("Loading Gemini models…");
-  try{const result=await request("gemini.models");state.models=result.models||[];populateModels();const selected=chooseModel(state.models,state.settings.selectedModel);if(saveDefault&&selected&&selected!==state.settings.selectedModel){state.settings.selectedModel=selected;await saveSettings()}setStatus("");return{ok:true,error:""}}catch(error){const message=String(error);state.models=[];populateModels();setStatus(message);return{ok:false,error:message}}
+  try{const result=await request("gemini.models");state.models=result.models||[];populateModels();const selected=chooseModel(state.models,state.settings.selectedModel);if(saveDefault&&selected&&selected!==state.settings.selectedModel){state.settings.selectedModel=selected;await saveSettings()}renderContextUsage();setStatus("");return{ok:true,error:""}}catch(error){const message=String(error);state.models=[];populateModels();setStatus(message);return{ok:false,error:message}}
 }
 async function bootstrap(){
   lockStatus.textContent="Opening Vault…";
@@ -396,7 +398,7 @@ window.remotehand.onEvent("marielle.chat.delta",payload=>{if(!state.sending||!st
 window.remotehand.onEvent("marielle.chat.done",payload=>{if(state.current&&payload&&payload.conversationId===state.current.id&&streamNode)streamNode.classList.remove("streaming-caret")});
 window.remotehand.onEvent("marielle.chat.error",payload=>{if(state.sending)setStatus(payload&&payload.message?payload.message:"Marielle request failed.")});
 window.remotehand.onEvent("files.drop",async payload=>{if(state.sending||!payload||!Array.isArray(payload.paths))return;attachMenu.hidden=true;for(const path of payload.paths){if(state.pendingAttachmentIds.length>=5)break;try{setStatus("Adding dropped attachment…");await addDroppedPath(path)}catch(error){setStatus(String(error));return}}setStatus("")});
-window.remotehand.onEvent("vault.status",payload=>{if(payload&&payload.unlocked===false){stopSpeaking();previewCache.clear();closeImagePreview();state.bootstrapped=false;state.current=null;state.conversations=[];state.models=[];state.attachments=[];state.pendingAttachmentIds=[];state.apiKeyConfigured=false;state.context={inputTokens:0,loading:false};renderContextUsage();messages.innerHTML="";chatList.innerHTML="";composer.value="";renderPendingAttachments();settingsModal.hidden=true;attachmentsModal.hidden=true;firstRun.hidden=true;locked.hidden=false;lockStatus.textContent="Vault locked. Open it again to continue."}});
+window.remotehand.onEvent("vault.status",payload=>{if(payload&&payload.unlocked===false){stopSpeaking();previewCache.clear();closeImagePreview();state.bootstrapped=false;state.current=null;state.conversations=[];state.models=[];state.attachments=[];state.pendingAttachmentIds=[];state.apiKeyConfigured=false;state.context={inputTokens:0,loading:false,available:true};renderContextUsage();messages.innerHTML="";chatList.innerHTML="";composer.value="";renderPendingAttachments();settingsModal.hidden=true;attachmentsModal.hidden=true;firstRun.hidden=true;locked.hidden=false;lockStatus.textContent="Vault locked. Open it again to continue."}});
 
 if("speechSynthesis" in window){window.speechSynthesis.onvoiceschanged=populateVoiceSelect}sidebarToggle.onclick=toggleSidebar;sidebarToggle.innerHTML=ICONS.sidebar;$("unlockButton").onclick=bootstrap;firstRunSave.onclick=completeFirstRun;firstRunApiKey.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();completeFirstRun()}});$("firstRunGetKey").onclick=async event=>{event.preventDefault();try{firstRunStatus.textContent="Opening Google AI Studio…";await request("help.open_gemini_key");firstRunStatus.textContent=""}catch(error){firstRunStatus.textContent=String(error)}};
 $("newChat").onclick=newConversation;
