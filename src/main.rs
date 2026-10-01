@@ -9,7 +9,9 @@ use std::fs::{self, OpenOptions};
 mod modules;
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const PLUGIN_ID: &str = "remotehand.marielle-chat";
 const PLUGIN_VERSION: &str = "0.2.0";
@@ -292,6 +294,13 @@ struct ModuleSettingsState {
     version: u32,
     #[serde(default)]
     enabled_ids: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
+struct ModuleIntercept {
+    module: modules::InstalledModule,
+    continuation_text: Option<String>,
+    job_request: Option<Value>,
 }
 
 impl Default for ModuleSettingsState {
@@ -1313,7 +1322,7 @@ fn apply_response_modules(
     enabled: &[modules::InstalledModule],
     conversation_id: &str,
     assistant_text: &str,
-) -> Result<Option<String>, String> {
+) -> Result<Option<ModuleIntercept>, String> {
     for module in enabled {
         if !modules::has_permission(module, "responses.intercept") {
             continue;
@@ -1333,27 +1342,368 @@ fn apply_response_modules(
                     module.manifest.id
                 ));
             }
-            let continuation = result
+            let continuation_text = result
                 .get("continuationText")
                 .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim();
-            if continuation.is_empty() {
-                return Err(format!(
-                    "module {} suppressed a provider response without a continuation",
-                    module.manifest.id
-                ));
-            }
-            if continuation.chars().count() > modules::MAX_MODULE_HOOK_TEXT_CHARS {
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_string);
+            if continuation_text
+                .as_ref()
+                .is_some_and(|value| value.chars().count() > modules::MAX_MODULE_HOOK_TEXT_CHARS)
+            {
                 return Err(format!(
                     "module {} returned an oversized provider continuation",
                     module.manifest.id
                 ));
             }
-            return Ok(Some(continuation.to_string()));
+            let job_request = result.get("jobRequest").cloned();
+            if continuation_text.is_some() == job_request.is_some() {
+                return Err(format!(
+                    "module {} must return exactly one of continuationText or jobRequest when suppressing",
+                    module.manifest.id
+                ));
+            }
+            return Ok(Some(ModuleIntercept {
+                module: module.clone(),
+                continuation_text,
+                job_request,
+            }));
         }
     }
     Ok(None)
+}
+
+const MAX_JOB_OUTPUT_BYTES: usize = 256 * 1024;
+const MAX_HTTP_BODY_BYTES: usize = 1024 * 1024;
+const MAX_MEMORY_KEYS: usize = 256;
+const MAX_MEMORY_VALUE_CHARS: usize = 64 * 1024;
+
+fn read_limited<R: Read>(mut reader: R, limit: usize) -> Result<(Vec<u8>, bool), String> {
+    let mut bytes = Vec::new();
+    reader
+        .by_ref()
+        .take((limit + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|error| error.to_string())?;
+    let truncated = bytes.len() > limit;
+    if truncated {
+        bytes.truncate(limit);
+    }
+    Ok((bytes, truncated))
+}
+
+fn shell_job(command: &str) -> Result<Value, String> {
+    let command = command.trim();
+    if command.is_empty() || command.chars().count() > 16_000 {
+        return Err("module shell command is empty or too long".to_string());
+    }
+
+    #[cfg(windows)]
+    let mut child = Command::new("cmd")
+        .args(["/D", "/S", "/C", command])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("cannot start shell job: {error}"))?;
+
+    #[cfg(not(windows))]
+    let mut child = Command::new("/bin/sh")
+        .args(["-c", command])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("cannot start shell job: {error}"))?;
+
+    let stdout = child.stdout.take().ok_or_else(|| "shell stdout is unavailable".to_string())?;
+    let stderr = child.stderr.take().ok_or_else(|| "shell stderr is unavailable".to_string())?;
+    let out_thread = thread::spawn(move || read_limited(stdout, MAX_JOB_OUTPUT_BYTES));
+    let err_thread = thread::spawn(move || read_limited(stderr, MAX_JOB_OUTPUT_BYTES));
+
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let status = loop {
+        if let Some(status) = child
+            .try_wait()
+            .map_err(|error| format!("cannot poll shell job: {error}"))?
+        {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = out_thread.join();
+            let _ = err_thread.join();
+            return Err("module shell job exceeded the 30 second timeout".to_string());
+        }
+        thread::sleep(Duration::from_millis(50));
+    };
+
+    let (stdout, stdout_truncated) = out_thread
+        .join()
+        .map_err(|_| "shell stdout reader failed".to_string())??;
+    let (stderr, stderr_truncated) = err_thread
+        .join()
+        .map_err(|_| "shell stderr reader failed".to_string())??;
+
+    Ok(json!({
+        "kind":"shell",
+        "exitCode":status.code(),
+        "success":status.success(),
+        "stdout":String::from_utf8_lossy(&stdout),
+        "stderr":String::from_utf8_lossy(&stderr),
+        "stdoutTruncated":stdout_truncated,
+        "stderrTruncated":stderr_truncated
+    }))
+}
+
+fn http_job(url: &str) -> Result<Value, String> {
+    let parsed = reqwest::Url::parse(url.trim())
+        .map_err(|error| format!("module HTTP URL is invalid: {error}"))?;
+    if parsed.scheme() != "http" && parsed.scheme() != "https" {
+        return Err("module HTTP job supports only http and https URLs".to_string());
+    }
+    let client = Client::builder()
+        .timeout(Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::limited(5))
+        .user_agent("RemoteHand-Marielle-ModuleHost/0.2.0")
+        .build()
+        .map_err(|error| error.to_string())?;
+    let mut response = client
+        .get(parsed)
+        .send()
+        .map_err(|error| format!("module HTTP request failed: {error}"))?;
+    let status = response.status();
+    let content_type = response
+        .headers()
+        .get(CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let (body, truncated) = read_limited(&mut response, MAX_HTTP_BODY_BYTES)?;
+    Ok(json!({
+        "kind":"http",
+        "status":status.as_u16(),
+        "success":status.is_success(),
+        "contentType":content_type,
+        "body":String::from_utf8_lossy(&body),
+        "truncated":truncated
+    }))
+}
+
+fn valid_memory_key(key: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= 128
+        && key.bytes().all(|b| {
+            b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')
+        })
+}
+
+fn module_memory_index_key(module_id: &str) -> String {
+    format!("module/{module_id}/memory-index")
+}
+
+fn module_memory_value_key(module_id: &str, key: &str) -> String {
+    format!("module/{module_id}/memory/{key}")
+}
+
+fn load_module_memory_index<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    module_id: &str,
+) -> Result<Vec<String>, String> {
+    let Some(raw) = get_document(reader, writer, next, &module_memory_index_key(module_id))? else {
+        return Ok(Vec::new());
+    };
+    let mut keys: Vec<String> =
+        serde_json::from_str(&raw).map_err(|error| format!("module memory index is invalid: {error}"))?;
+    keys.retain(|key| valid_memory_key(key));
+    keys.sort();
+    keys.dedup();
+    if keys.len() > MAX_MEMORY_KEYS {
+        keys.truncate(MAX_MEMORY_KEYS);
+    }
+    Ok(keys)
+}
+
+fn save_module_memory_index<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    module_id: &str,
+    keys: &[String],
+) -> Result<(), String> {
+    let raw = serde_json::to_string(keys).map_err(|error| error.to_string())?;
+    set_document(reader, writer, next, &module_memory_index_key(module_id), &raw)
+}
+
+fn module_memory_job<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    module: &modules::InstalledModule,
+    request: &Value,
+) -> Result<Value, String> {
+    request_vault_access(reader, writer, next)?;
+    let operation = request
+        .get("operation")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    match operation {
+        "save" => {
+            if !modules::has_permission(module, "memory.write") {
+                return Err(format!(
+                    "module {} does not have memory.write",
+                    module.manifest.id
+                ));
+            }
+            let key = request.get("key").and_then(Value::as_str).unwrap_or("");
+            let value = request.get("value").and_then(Value::as_str).unwrap_or("");
+            if !valid_memory_key(key) {
+                return Err("module memory key is invalid".to_string());
+            }
+            if value.chars().count() > MAX_MEMORY_VALUE_CHARS {
+                return Err("module memory value is too long".to_string());
+            }
+            let mut keys = load_module_memory_index(reader, writer, next, &module.manifest.id)?;
+            if !keys.iter().any(|item| item == key) {
+                if keys.len() >= MAX_MEMORY_KEYS {
+                    return Err("module memory key limit reached".to_string());
+                }
+                keys.push(key.to_string());
+                keys.sort();
+            }
+            set_document(
+                reader,
+                writer,
+                next,
+                &module_memory_value_key(&module.manifest.id, key),
+                value,
+            )?;
+            save_module_memory_index(reader, writer, next, &module.manifest.id, &keys)?;
+            Ok(json!({"kind":"memory","operation":"save","key":key,"saved":true}))
+        }
+        "get" => {
+            if !modules::has_permission(module, "memory.read") {
+                return Err(format!(
+                    "module {} does not have memory.read",
+                    module.manifest.id
+                ));
+            }
+            let key = request.get("key").and_then(Value::as_str).unwrap_or("");
+            if !valid_memory_key(key) {
+                return Err("module memory key is invalid".to_string());
+            }
+            let value = get_document(
+                reader,
+                writer,
+                next,
+                &module_memory_value_key(&module.manifest.id, key),
+            )?;
+            Ok(json!({"kind":"memory","operation":"get","key":key,"value":value}))
+        }
+        "search" => {
+            if !modules::has_permission(module, "memory.read") {
+                return Err(format!(
+                    "module {} does not have memory.read",
+                    module.manifest.id
+                ));
+            }
+            let query = request
+                .get("query")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_ascii_lowercase();
+            if query.is_empty() || query.chars().count() > 512 {
+                return Err("module memory search query is invalid".to_string());
+            }
+            let keys = load_module_memory_index(reader, writer, next, &module.manifest.id)?;
+            let mut matches = Vec::new();
+            for key in keys {
+                let value = get_document(
+                    reader,
+                    writer,
+                    next,
+                    &module_memory_value_key(&module.manifest.id, &key),
+                )?
+                .unwrap_or_default();
+                if key.to_ascii_lowercase().contains(&query)
+                    || value.to_ascii_lowercase().contains(&query)
+                {
+                    matches.push(json!({"key":key,"value":value}));
+                    if matches.len() >= 20 {
+                        break;
+                    }
+                }
+            }
+            Ok(json!({"kind":"memory","operation":"search","matches":matches}))
+        }
+        _ => Err("unsupported module memory operation".to_string()),
+    }
+}
+
+fn execute_module_job<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    module: &modules::InstalledModule,
+    request: &Value,
+) -> Result<Value, String> {
+    if !modules::has_permission(module, "jobs.execute") {
+        return Err(format!(
+            "module {} does not have jobs.execute",
+            module.manifest.id
+        ));
+    }
+    let kind = request.get("kind").and_then(Value::as_str).unwrap_or("");
+    match kind {
+        "shell" => {
+            let command = request.get("command").and_then(Value::as_str).unwrap_or("");
+            shell_job(command)
+        }
+        "date" => {
+            let now = chrono::Local::now();
+            Ok(json!({"kind":"date","date":now.format("%Y-%m-%d").to_string()}))
+        }
+        "time" => {
+            let now = chrono::Local::now();
+            Ok(json!({
+                "kind":"time",
+                "time":now.format("%H:%M:%S").to_string(),
+                "offset":now.format("%:z").to_string()
+            }))
+        }
+        "http" => {
+            if !modules::has_permission(module, "network.fetch") {
+                return Err(format!(
+                    "module {} does not have network.fetch",
+                    module.manifest.id
+                ));
+            }
+            let url = request.get("url").and_then(Value::as_str).unwrap_or("");
+            http_job(url)
+        }
+        "memory" => module_memory_job(reader, writer, next, module, request),
+        _ => Err("unsupported Marielle module job kind".to_string()),
+    }
+}
+
+fn hidden_job_continuation(
+    module: &modules::InstalledModule,
+    request: &Value,
+    result: &Value,
+) -> Result<String, String> {
+    serde_json::to_string_pretty(&json!({
+        "marielleModuleJobResult":{
+            "moduleId":module.manifest.id,
+            "request":request,
+            "result":result
+        }
+    }))
+    .map_err(|error| error.to_string())
 }
 
 fn effective_system_prompt(private: &PrivateSettings) -> String {
@@ -1988,11 +2338,27 @@ fn dispatch<R: Read, W: Write>(
                         !intercept_responses,
                     )?;
 
-                    if let Some(continuation) = apply_response_modules(
+                    if let Some(intercept) = apply_response_modules(
                         &enabled,
                         &provider_conversation.id,
                         &candidate,
                     )? {
+                        let continuation = if let Some(text) = intercept.continuation_text {
+                            text
+                        } else {
+                            let request = intercept
+                                .job_request
+                                .as_ref()
+                                .ok_or_else(|| "module interception had no continuation".to_string())?;
+                            let result = execute_module_job(
+                                reader,
+                                writer,
+                                next,
+                                &intercept.module,
+                                request,
+                            )?;
+                            hidden_job_continuation(&intercept.module, request, &result)?
+                        };
                         let hidden_stamp = now_ms();
                         provider_conversation.messages.push(Message {
                             role: "assistant".to_string(),
