@@ -39,7 +39,7 @@ button:hover:not(:disabled){background:var(--remotehand-button-hover,#2a3542)}bu
 .composer textarea{resize:none;min-height:42px;max-height:180px;border:0;outline:0;background:transparent;padding:10px 9px}.send,.attach-button{width:40px;height:40px;padding:0;border-radius:9px}.send{background:var(--remotehand-accent-surface,#234266);border-color:var(--remotehand-accent-border,#5a84b3);font-size:18px}.attach-button{font-size:18px}
 .attach-wrap{position:relative}.attach-menu{position:absolute;left:0;bottom:48px;width:205px;padding:5px;border:1px solid var(--remotehand-border,#35404c);border-radius:9px;background:var(--remotehand-surface,#121820);box-shadow:0 10px 28px rgba(0,0,0,.35);z-index:25}.attach-menu button{display:block;width:100%;text-align:left;border-color:transparent;background:transparent;padding:8px}
 .status{font-size:11px;color:var(--remotehand-muted-text,#8795a4);padding:5px 4px 0;min-height:19px}
-.locked{position:absolute;inset:0;background:var(--remotehand-background,#0f141a);display:grid;place-items:center;z-index:30}.lock-card{text-align:center;max-width:420px;padding:28px}.lock-card h2{margin:0 0 8px}
+.locked{position:absolute;inset:0;background:var(--remotehand-background,#0f141a);display:grid;place-items:center;z-index:30}.lock-card{text-align:center;max-width:420px;padding:28px}.lock-card h2{margin:0 0 8px}.first-run{position:absolute;inset:0;background:var(--remotehand-background,#0f141a);display:grid;place-items:center;z-index:35;padding:24px}.first-run-card{width:min(520px,100%);padding:28px;background:var(--remotehand-surface,#121820);border:1px solid var(--remotehand-border,#35404c);border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.35)}.first-run-card .brand-mark{margin:0 auto 14px}.first-run-card h2{text-align:center;margin:0 0 8px}.first-run-card>p{text-align:center;margin:0 0 22px;color:var(--remotehand-muted-text,#9aa8b8)}.first-run-actions{display:flex;justify-content:flex-end;margin-top:16px}.first-run-note{margin-top:10px;font-size:11px;color:var(--remotehand-muted-text,#9aa8b8)}
 .primary{background:var(--remotehand-accent-surface,#234266);border-color:var(--remotehand-accent-border,#5a84b3)}
 .danger{color:var(--remotehand-danger-text,#ff9d9d);border-color:var(--remotehand-danger-border,#7a3e3e);background:var(--remotehand-danger-surface,#331d1d)}
 .modal-backdrop{position:absolute;inset:0;background:rgba(0,0,0,.5);display:grid;place-items:center;z-index:40;padding:24px}.modal{width:min(640px,100%);max-height:90vh;overflow:auto;background:var(--remotehand-surface,#121820);border:1px solid var(--remotehand-border,#35404c);border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,.4)}
@@ -87,6 +87,22 @@ button:hover:not(:disabled){background:var(--remotehand-button-hover,#2a3542)}bu
   <div class="lock-card"><div class="brand-mark" style="margin:0 auto 14px">M</div><h2>Open Marielle Chat</h2><p>Unlock RemoteHand Vault to access your Gemini credential and private conversation history.</p><button id="unlockButton" class="primary">Open with Vault</button><div id="lockStatus" class="status"></div></div>
 </div>
 
+<div id="firstRun" class="first-run" hidden>
+  <div class="first-run-card">
+    <div class="brand-mark">M</div>
+    <h2>Welcome to Marielle</h2>
+    <p>Add your Gemini API key to start chatting.</p>
+    <div class="field">
+      <label for="firstRunApiKey">Gemini API key</label>
+      <input id="firstRunApiKey" type="password" autocomplete="off" placeholder="Paste your Gemini API key">
+      <small>Your key is stored securely in RemoteHand Vault.</small>
+    </div>
+    <div id="firstRunStatus" class="status"></div>
+    <div class="first-run-actions"><button id="firstRunSave" class="primary">Save &amp; Continue</button></div>
+    <div class="first-run-note">You can replace or remove the key later from Marielle Chat Settings.</div>
+  </div>
+</div>
+
 <div id="settingsModal" class="modal-backdrop" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
     <div class="modal-head"><h2 id="settingsTitle">Marielle Chat Settings</h2><button id="settingsClose" class="close" aria-label="Close">×</button></div>
@@ -121,7 +137,7 @@ button:hover:not(:disabled){background:var(--remotehand-button-hover,#2a3542)}bu
 
 <script>
 const $=id=>document.getElementById(id);
-const chatList=$("chatList"),messages=$("messages"),composer=$("composer"),sendButton=$("sendButton"),statusEl=$("status"),locked=$("locked"),lockStatus=$("lockStatus"),modelSelect=$("modelSelect"),settingsModal=$("settingsModal"),settingsModel=$("settingsModel"),readAloudVoice=$("readAloudVoice"),voiceStatus=$("voiceStatus"),instructions=$("instructions"),attachmentTray=$("attachmentTray"),attachMenu=$("attachMenu"),attachmentsModal=$("attachmentsModal"),libraryGrid=$("libraryGrid"),libraryStatus=$("libraryStatus"),attachmentSearch=$("attachmentSearch"),previewModal=$("previewModal"),previewBody=$("previewBody"),previewName=$("previewName"),sidebarToggle=$("sidebarToggle");
+const chatList=$("chatList"),messages=$("messages"),composer=$("composer"),sendButton=$("sendButton"),statusEl=$("status"),locked=$("locked"),lockStatus=$("lockStatus"),modelSelect=$("modelSelect"),settingsModal=$("settingsModal"),settingsModel=$("settingsModel"),readAloudVoice=$("readAloudVoice"),voiceStatus=$("voiceStatus"),instructions=$("instructions"),attachmentTray=$("attachmentTray"),attachMenu=$("attachMenu"),attachmentsModal=$("attachmentsModal"),libraryGrid=$("libraryGrid"),libraryStatus=$("libraryStatus"),attachmentSearch=$("attachmentSearch"),previewModal=$("previewModal"),previewBody=$("previewBody"),previewName=$("previewName"),sidebarToggle=$("sidebarToggle"),firstRun=$("firstRun"),firstRunApiKey=$("firstRunApiKey"),firstRunStatus=$("firstRunStatus"),firstRunSave=$("firstRunSave");
 let state={bootstrapped:false,apiKeyConfigured:false,settings:{selectedModel:"",sidebarCollapsed:false,readAloudVoice:""},userInstructions:"",conversations:[],current:null,models:[],attachments:[],pendingAttachmentIds:[],sending:false};
 let streamNode=null,streamText="",librarySelection=new Set(),speakingButton=null,previewCache=new Map();
 
@@ -220,8 +236,28 @@ async function bootstrap(){
     const result=await request("marielle.bootstrap");
     state.bootstrapped=true;state.apiKeyConfigured=!!result.apiKeyConfigured;state.settings=result.settings||{selectedModel:"",sidebarCollapsed:false,readAloudVoice:""};updateSidebar();populateVoiceSelect();state.userInstructions=result.userInstructions||"";state.conversations=result.conversations||[];state.attachments=result.attachments||[];state.current=null;state.pendingAttachmentIds=[];
     locked.hidden=true;$("keyStatus").textContent=state.apiKeyConfigured?"Gemini API key is stored in Vault.":"No Gemini API key is configured.";$("deleteKey").disabled=!state.apiKeyConfigured;instructions.value=state.userInstructions;
-    renderPendingAttachments();renderList();renderMessages();renderHeader();await refreshModels({saveDefault:true});if(state.conversations.length)await loadConversation(state.conversations[0].id);composer.focus();
-  }catch(error){state.bootstrapped=false;locked.hidden=false;lockStatus.textContent=String(error)}
+    renderPendingAttachments();renderList();renderMessages();renderHeader();
+    if(!state.apiKeyConfigured){firstRun.hidden=false;firstRunStatus.textContent="";firstRunApiKey.value="";setTimeout(()=>firstRunApiKey.focus(),0);return}
+    await finishBootstrapAfterKey();
+  }catch(error){state.bootstrapped=false;firstRun.hidden=true;locked.hidden=false;lockStatus.textContent=String(error)}
+}
+async function finishBootstrapAfterKey(){
+  await refreshModels({saveDefault:true});
+  if(state.conversations.length)await loadConversation(state.conversations[0].id);
+  composer.focus();
+}
+async function completeFirstRun(){
+  const value=firstRunApiKey.value.trim();
+  if(!value){firstRunStatus.textContent="Paste a Gemini API key first.";firstRunApiKey.focus();return}
+  firstRunSave.disabled=true;firstRunApiKey.disabled=true;firstRunStatus.textContent="Saving key to RemoteHand Vault…";
+  try{
+    await request("gemini.key.set",{apiKey:value});
+    state.apiKeyConfigured=true;$("deleteKey").disabled=false;$("keyStatus").textContent="Gemini API key is stored in Vault.";firstRunStatus.textContent="Loading Gemini models…";
+    await refreshModels({saveDefault:true});
+    firstRunApiKey.value="";firstRun.hidden=true;firstRunStatus.textContent="";
+    await finishBootstrapAfterKey();
+  }catch(error){firstRunStatus.textContent=String(error)}
+  finally{firstRunSave.disabled=false;firstRunApiKey.disabled=false}
 }
 async function refreshConversationList(){const result=await request("chat.list");state.conversations=result.conversations||[];renderList()}
 async function refreshAttachmentLibrary(){const result=await request("attachment.list");state.attachments=result.attachments||[];renderPendingAttachments()}
@@ -319,9 +355,9 @@ window.remotehand.onEvent("marielle.chat.delta",payload=>{if(!state.sending||!st
 window.remotehand.onEvent("marielle.chat.done",payload=>{if(state.current&&payload&&payload.conversationId===state.current.id&&streamNode)streamNode.classList.remove("streaming-caret")});
 window.remotehand.onEvent("marielle.chat.error",payload=>{if(state.sending)setStatus(payload&&payload.message?payload.message:"Marielle request failed.")});
 window.remotehand.onEvent("files.drop",async payload=>{if(state.sending||!payload||!Array.isArray(payload.paths))return;attachMenu.hidden=true;for(const path of payload.paths){if(state.pendingAttachmentIds.length>=5)break;try{setStatus("Adding dropped attachment…");await addDroppedPath(path)}catch(error){setStatus(String(error));return}}setStatus("")});
-window.remotehand.onEvent("vault.status",payload=>{if(payload&&payload.unlocked===false){stopSpeaking();previewCache.clear();closeImagePreview();state.bootstrapped=false;state.current=null;state.conversations=[];state.models=[];state.attachments=[];state.pendingAttachmentIds=[];state.apiKeyConfigured=false;messages.innerHTML="";chatList.innerHTML="";composer.value="";renderPendingAttachments();settingsModal.hidden=true;attachmentsModal.hidden=true;locked.hidden=false;lockStatus.textContent="Vault locked. Open it again to continue."}});
+window.remotehand.onEvent("vault.status",payload=>{if(payload&&payload.unlocked===false){stopSpeaking();previewCache.clear();closeImagePreview();state.bootstrapped=false;state.current=null;state.conversations=[];state.models=[];state.attachments=[];state.pendingAttachmentIds=[];state.apiKeyConfigured=false;messages.innerHTML="";chatList.innerHTML="";composer.value="";renderPendingAttachments();settingsModal.hidden=true;attachmentsModal.hidden=true;firstRun.hidden=true;locked.hidden=false;lockStatus.textContent="Vault locked. Open it again to continue."}});
 
-if("speechSynthesis" in window){window.speechSynthesis.onvoiceschanged=populateVoiceSelect}sidebarToggle.onclick=toggleSidebar;sidebarToggle.innerHTML=ICONS.sidebar;$("unlockButton").onclick=bootstrap;
+if("speechSynthesis" in window){window.speechSynthesis.onvoiceschanged=populateVoiceSelect}sidebarToggle.onclick=toggleSidebar;sidebarToggle.innerHTML=ICONS.sidebar;$("unlockButton").onclick=bootstrap;firstRunSave.onclick=completeFirstRun;firstRunApiKey.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();completeFirstRun()}});
 $("newChat").onclick=newConversation;
 $("settingsButton").onclick=openSettings;
 $("settingsClose").onclick=closeSettings;
