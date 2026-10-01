@@ -1,0 +1,1064 @@
+use reqwest::blocking::{Client, Response};
+use reqwest::header::{HeaderMap, HeaderValue, CONTENT_TYPE};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+const PLUGIN_ID: &str = "remotehand.marielle-chat";
+const PLUGIN_VERSION: &str = "0.1.0";
+const API_VERSION: u32 = 1;
+const MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
+const GEMINI_API_KEY: &str = "providers/gemini/api-key";
+const SETTINGS_KEY: &str = "settings-v1";
+const PRIVATE_SETTINGS_KEY: &str = "settings/private";
+const CATALOG_KEY: &str = "chat/catalog";
+const DEFAULT_SYSTEM_PROMPT: &str = "You are Marielle, a warm and helpful AI companion.";
+const MAX_MESSAGE_CHARS: usize = 200_000;
+const MAX_USER_INSTRUCTIONS_CHARS: usize = 32_000;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PluginHello<'a> {
+    #[serde(rename = "type")]
+    message_type: &'static str,
+    plugin_id: &'a str,
+    api_version: u32,
+    plugin_version: &'a str,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HostReady {
+    #[serde(rename = "type")]
+    message_type: String,
+    plugin_id: String,
+    api_version: u32,
+    #[serde(default)]
+    granted_permissions: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HostRequest {
+    #[serde(rename = "type")]
+    message_type: String,
+    request_id: u64,
+    method: String,
+    #[serde(default)]
+    params: Value,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PluginResponse {
+    #[serde(rename = "type")]
+    message_type: &'static str,
+    request_id: u64,
+    ok: bool,
+    result: Value,
+    error: String,
+}
+
+#[derive(Serialize)]
+struct PluginEvent<'a> {
+    #[serde(rename = "type")]
+    message_type: &'static str,
+    event: &'a str,
+    payload: Value,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PluginHostRequest<'a> {
+    #[serde(rename = "type")]
+    message_type: &'static str,
+    request_id: u64,
+    method: &'a str,
+    params: Value,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HostResponse {
+    #[serde(rename = "type")]
+    message_type: String,
+    request_id: u64,
+    #[serde(default)]
+    ok: bool,
+    #[serde(default)]
+    result: Value,
+    #[serde(default)]
+    error: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Settings {
+    #[serde(default)]
+    selected_model: String,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            selected_model: String::new(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PrivateSettings {
+    #[serde(default)]
+    user_instructions: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Catalog {
+    version: u32,
+    #[serde(default)]
+    conversation_ids: Vec<String>,
+}
+
+impl Default for Catalog {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            conversation_ids: Vec::new(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Message {
+    role: String,
+    text: String,
+    created_at: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Conversation {
+    version: u32,
+    id: String,
+    title: String,
+    created_at: u64,
+    updated_at: u64,
+    messages: Vec<Message>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ApiKeySetParams {
+    api_key: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SettingsSetParams {
+    selected_model: String,
+    #[serde(default)]
+    user_instructions: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ConversationIdParams {
+    conversation_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SendParams {
+    conversation_id: String,
+    text: String,
+}
+
+fn write_frame<W: Write, T: Serialize>(writer: &mut W, value: &T) -> Result<(), String> {
+    let payload = serde_json::to_vec(value).map_err(|error| error.to_string())?;
+    if payload.is_empty() || payload.len() > MAX_FRAME_BYTES {
+        return Err("frame exceeds Marielle Chat Plugin API limit".to_string());
+    }
+    writer
+        .write_all(&(payload.len() as u32).to_le_bytes())
+        .map_err(|error| error.to_string())?;
+    writer.write_all(&payload).map_err(|error| error.to_string())?;
+    writer.flush().map_err(|error| error.to_string())
+}
+
+fn read_frame<R: Read>(reader: &mut R) -> Result<Option<Vec<u8>>, String> {
+    let mut length = [0u8; 4];
+    match reader.read_exact(&mut length) {
+        Ok(()) => {}
+        Err(error) if error.kind() == ErrorKind::UnexpectedEof => return Ok(None),
+        Err(error) => return Err(error.to_string()),
+    }
+    let length = u32::from_le_bytes(length) as usize;
+    if length == 0 || length > MAX_FRAME_BYTES {
+        return Err(format!("invalid frame length: {length}"));
+    }
+    let mut payload = vec![0u8; length];
+    reader
+        .read_exact(&mut payload)
+        .map_err(|error| error.to_string())?;
+    Ok(Some(payload))
+}
+
+fn call_host<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next_request_id: &mut u64,
+    method: &str,
+    params: Value,
+) -> Result<Value, String> {
+    *next_request_id = next_request_id.wrapping_add(1).max(1);
+    let request_id = *next_request_id;
+    write_frame(
+        writer,
+        &PluginHostRequest {
+            message_type: "plugin.request",
+            request_id,
+            method,
+            params,
+        },
+    )?;
+    let payload = read_frame(reader)?
+        .ok_or_else(|| "host closed stream while awaiting host.response".to_string())?;
+    let response: HostResponse =
+        serde_json::from_slice(&payload).map_err(|e| format!("invalid host.response: {e}"))?;
+    if response.message_type != "host.response" {
+        return Err(format!(
+            "unexpected message while awaiting host.response: {}",
+            response.message_type
+        ));
+    }
+    if response.request_id != request_id {
+        return Err(format!(
+            "host.response requestId mismatch: expected {request_id}, got {}",
+            response.request_id
+        ));
+    }
+    if response.ok {
+        Ok(response.result)
+    } else if response.error.trim().is_empty() {
+        Err(format!("host API method {method} failed"))
+    } else {
+        Err(response.error)
+    }
+}
+
+fn emit_event<W: Write>(writer: &mut W, event: &str, payload: Value) -> Result<(), String> {
+    write_frame(
+        writer,
+        &PluginEvent {
+            message_type: "plugin.event",
+            event,
+            payload,
+        },
+    )
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64
+}
+
+fn request_vault_access<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+) -> Result<(), String> {
+    call_host(
+        reader,
+        writer,
+        next,
+        "vault.request_access",
+        json!({"reason":"Access Marielle's private conversations and provider credential."}),
+    )?;
+    Ok(())
+}
+
+fn get_secret<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    key: &str,
+) -> Result<Option<String>, String> {
+    let result = call_host(
+        reader,
+        writer,
+        next,
+        "vault.secret.get",
+        json!({"key":key}),
+    )?;
+    Ok(result
+        .get("secret")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .filter(|value| !value.trim().is_empty()))
+}
+
+fn set_secret<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    key: &str,
+    secret: &str,
+) -> Result<(), String> {
+    call_host(
+        reader,
+        writer,
+        next,
+        "vault.secret.set",
+        json!({"key":key,"secret":secret}),
+    )?;
+    Ok(())
+}
+
+fn delete_secret<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    key: &str,
+) -> Result<bool, String> {
+    let result = call_host(
+        reader,
+        writer,
+        next,
+        "vault.secret.delete",
+        json!({"key":key}),
+    )?;
+    Ok(result.get("deleted").and_then(Value::as_bool).unwrap_or(false))
+}
+
+fn get_document<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    key: &str,
+) -> Result<Option<String>, String> {
+    let result = call_host(
+        reader,
+        writer,
+        next,
+        "vault.document.get",
+        json!({"key":key}),
+    )?;
+    match result.get("value") {
+        Some(Value::String(value)) => Ok(Some(value.clone())),
+        Some(Value::Null) | None => Ok(None),
+        _ => Err("host returned an invalid Vault document response".to_string()),
+    }
+}
+
+fn set_document<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    key: &str,
+    value: &str,
+) -> Result<(), String> {
+    call_host(
+        reader,
+        writer,
+        next,
+        "vault.document.set",
+        json!({"key":key,"value":value}),
+    )?;
+    Ok(())
+}
+
+fn delete_document<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    key: &str,
+) -> Result<bool, String> {
+    let result = call_host(
+        reader,
+        writer,
+        next,
+        "vault.document.delete",
+        json!({"key":key}),
+    )?;
+    Ok(result.get("deleted").and_then(Value::as_bool).unwrap_or(false))
+}
+
+fn load_settings<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+) -> Result<Settings, String> {
+    let result = call_host(reader, writer, next, "storage.get", json!({"key":SETTINGS_KEY}))?;
+    match result.get("value") {
+        Some(Value::Null) | None => Ok(Settings::default()),
+        Some(value) => serde_json::from_value(value.clone()).map_err(|e| e.to_string()),
+    }
+}
+
+fn save_settings<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    settings: &Settings,
+) -> Result<(), String> {
+    call_host(
+        reader,
+        writer,
+        next,
+        "storage.set",
+        json!({"key":SETTINGS_KEY,"value":settings}),
+    )?;
+    Ok(())
+}
+
+fn load_private_settings<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+) -> Result<PrivateSettings, String> {
+    let Some(raw) = get_document(reader, writer, next, PRIVATE_SETTINGS_KEY)? else {
+        return Ok(PrivateSettings::default());
+    };
+    serde_json::from_str(&raw).map_err(|e| format!("private settings are invalid: {e}"))
+}
+
+fn save_private_settings<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    settings: &PrivateSettings,
+) -> Result<(), String> {
+    let raw = serde_json::to_string(settings).map_err(|e| e.to_string())?;
+    set_document(reader, writer, next, PRIVATE_SETTINGS_KEY, &raw)
+}
+
+fn load_catalog<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+) -> Result<Catalog, String> {
+    let Some(raw) = get_document(reader, writer, next, CATALOG_KEY)? else {
+        return Ok(Catalog::default());
+    };
+    let mut catalog: Catalog =
+        serde_json::from_str(&raw).map_err(|e| format!("chat catalog is invalid: {e}"))?;
+    catalog.version = 1;
+    catalog.conversation_ids.retain(|id| valid_conversation_id(id));
+    catalog.conversation_ids.sort();
+    catalog.conversation_ids.dedup();
+    Ok(catalog)
+}
+
+fn save_catalog<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    catalog: &Catalog,
+) -> Result<(), String> {
+    let raw = serde_json::to_string(catalog).map_err(|e| e.to_string())?;
+    set_document(reader, writer, next, CATALOG_KEY, &raw)
+}
+
+fn conversation_key(id: &str) -> String {
+    format!("chat/{id}")
+}
+
+fn valid_conversation_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 96
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn load_conversation<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    id: &str,
+) -> Result<Conversation, String> {
+    if !valid_conversation_id(id) {
+        return Err("conversation id is invalid".to_string());
+    }
+    let raw = get_document(reader, writer, next, &conversation_key(id))?
+        .ok_or_else(|| "conversation was not found".to_string())?;
+    serde_json::from_str(&raw).map_err(|e| format!("conversation is invalid: {e}"))
+}
+
+fn save_conversation<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    conversation: &Conversation,
+) -> Result<(), String> {
+    let raw = serde_json::to_string(conversation).map_err(|e| e.to_string())?;
+    set_document(
+        reader,
+        writer,
+        next,
+        &conversation_key(&conversation.id),
+        &raw,
+    )
+}
+
+fn conversation_summary(conversation: &Conversation) -> Value {
+    json!({
+        "id":conversation.id,
+        "title":conversation.title,
+        "createdAt":conversation.created_at,
+        "updatedAt":conversation.updated_at,
+        "messageCount":conversation.messages.len()
+    })
+}
+
+fn list_conversations<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+) -> Result<Vec<Value>, String> {
+    let catalog = load_catalog(reader, writer, next)?;
+    let mut result = Vec::new();
+    for id in catalog.conversation_ids {
+        if let Ok(conversation) = load_conversation(reader, writer, next, &id) {
+            result.push(conversation_summary(&conversation));
+        }
+    }
+    result.sort_by_key(|item| std::cmp::Reverse(item["updatedAt"].as_u64().unwrap_or(0)));
+    Ok(result)
+}
+
+fn new_conversation<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+) -> Result<Conversation, String> {
+    let stamp = now_ms();
+    let id = format!("chat-{}-{}", stamp, std::process::id());
+    let conversation = Conversation {
+        version: 1,
+        id: id.clone(),
+        title: "New chat".to_string(),
+        created_at: stamp,
+        updated_at: stamp,
+        messages: Vec::new(),
+    };
+    save_conversation(reader, writer, next, &conversation)?;
+    let mut catalog = load_catalog(reader, writer, next)?;
+    if !catalog.conversation_ids.iter().any(|item| item == &id) {
+        catalog.conversation_ids.push(id);
+        save_catalog(reader, writer, next, &catalog)?;
+    }
+    Ok(conversation)
+}
+
+fn title_from_message(text: &str) -> String {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.is_empty() {
+        return "New chat".to_string();
+    }
+    let mut title = line.chars().take(52).collect::<String>();
+    if line.chars().count() > 52 {
+        title.push('…');
+    }
+    title
+}
+
+fn effective_system_prompt(private: &PrivateSettings) -> String {
+    let extra = private.user_instructions.trim();
+    if extra.is_empty() {
+        DEFAULT_SYSTEM_PROMPT.to_string()
+    } else {
+        format!(
+            "{DEFAULT_SYSTEM_PROMPT}\n\nAdditional user instructions:\n{extra}"
+        )
+    }
+}
+
+fn valid_model_id(model: &str) -> bool {
+    !model.is_empty()
+        && model.len() <= 160
+        && model
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+}
+
+fn gemini_headers(api_key: &str) -> Result<HeaderMap, String> {
+    let mut headers = HeaderMap::new();
+    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    headers.insert(
+        "x-goog-api-key",
+        HeaderValue::from_str(api_key.trim()).map_err(|_| "Gemini API key is invalid".to_string())?,
+    );
+    Ok(headers)
+}
+
+fn gemini_client() -> Result<Client, String> {
+    Client::builder()
+        .timeout(Duration::from_secs(180))
+        .user_agent("RemoteHand-Marielle-Chat/0.1.0")
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+fn response_error(response: Response) -> String {
+    let status = response.status();
+    let body = response.text().unwrap_or_default();
+    if let Ok(value) = serde_json::from_str::<Value>(&body) {
+        if let Some(message) = value
+            .get("error")
+            .and_then(|v| v.get("message"))
+            .and_then(Value::as_str)
+        {
+            return format!("Gemini API {status}: {message}");
+        }
+    }
+    if body.trim().is_empty() {
+        format!("Gemini API request failed with {status}")
+    } else {
+        format!("Gemini API {status}: {}", body.trim())
+    }
+}
+
+fn list_gemini_models(api_key: &str) -> Result<Vec<Value>, String> {
+    let client = gemini_client()?;
+    let headers = gemini_headers(api_key)?;
+    let response = client
+        .get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=100")
+        .headers(headers)
+        .send()
+        .map_err(|e| format!("Gemini model request failed: {e}"))?;
+    if !response.status().is_success() {
+        return Err(response_error(response));
+    }
+    let value: Value = response.json().map_err(|e| format!("invalid Gemini model response: {e}"))?;
+    let mut models = value
+        .get("models")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|model| {
+            model
+                .get("supportedGenerationMethods")
+                .and_then(Value::as_array)
+                .is_some_and(|methods| methods.iter().any(|v| v.as_str() == Some("generateContent")))
+        })
+        .filter_map(|model| {
+            let name = model.get("name")?.as_str()?.strip_prefix("models/")?;
+            if !name.starts_with("gemini-") || !valid_model_id(name) {
+                return None;
+            }
+            Some(json!({
+                "id":name,
+                "displayName":model.get("displayName").and_then(Value::as_str).unwrap_or(name)
+            }))
+        })
+        .collect::<Vec<_>>();
+    models.sort_by(|a, b| {
+        a["displayName"]
+            .as_str()
+            .unwrap_or_default()
+            .cmp(b["displayName"].as_str().unwrap_or_default())
+    });
+    Ok(models)
+}
+
+fn gemini_contents(conversation: &Conversation) -> Value {
+    Value::Array(
+        conversation
+            .messages
+            .iter()
+            .map(|message| {
+                json!({
+                    "role": if message.role == "assistant" { "model" } else { "user" },
+                    "parts":[{"text":message.text}]
+                })
+            })
+            .collect(),
+    )
+}
+
+fn stream_gemini<W: Write>(
+    writer: &mut W,
+    api_key: &str,
+    model: &str,
+    system_prompt: &str,
+    conversation: &Conversation,
+) -> Result<String, String> {
+    if !valid_model_id(model) {
+        return Err("select a valid Gemini model first".to_string());
+    }
+    let body = json!({
+        "systemInstruction":{"parts":[{"text":system_prompt}]},
+        "contents":gemini_contents(conversation)
+    });
+    let url = format!(
+        "https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse"
+    );
+    let response = gemini_client()?
+        .post(url)
+        .headers(gemini_headers(api_key)?)
+        .json(&body)
+        .send()
+        .map_err(|e| format!("Gemini request failed: {e}"))?;
+    if !response.status().is_success() {
+        return Err(response_error(response));
+    }
+
+    let conversation_id = conversation.id.clone();
+    let reader = BufReader::new(response);
+    let mut answer = String::new();
+
+    for line in reader.lines() {
+        let line = line.map_err(|e| format!("Gemini stream failed: {e}"))?;
+        let Some(data) = line.strip_prefix("data:") else {
+            continue;
+        };
+        let data = data.trim();
+        if data.is_empty() || data == "[DONE]" {
+            continue;
+        }
+        let value: Value =
+            serde_json::from_str(data).map_err(|e| format!("invalid Gemini stream event: {e}"))?;
+        if let Some(message) = value
+            .get("error")
+            .and_then(|v| v.get("message"))
+            .and_then(Value::as_str)
+        {
+            return Err(format!("Gemini API: {message}"));
+        }
+        let parts = value
+            .get("candidates")
+            .and_then(Value::as_array)
+            .and_then(|items| items.first())
+            .and_then(|candidate| candidate.get("content"))
+            .and_then(|content| content.get("parts"))
+            .and_then(Value::as_array);
+        let Some(parts) = parts else {
+            continue;
+        };
+        for part in parts {
+            if let Some(text) = part.get("text").and_then(Value::as_str) {
+                if !text.is_empty() {
+                    answer.push_str(text);
+                    emit_event(
+                        writer,
+                        "marielle.chat.delta",
+                        json!({"conversationId":conversation_id,"text":text}),
+                    )?;
+                }
+            }
+        }
+    }
+    if answer.trim().is_empty() {
+        return Err("Gemini returned no text response".to_string());
+    }
+    Ok(answer)
+}
+
+fn parse_params<T: for<'de> Deserialize<'de>>(value: &Value, label: &str) -> Result<T, String> {
+    serde_json::from_value(value.clone()).map_err(|e| format!("invalid {label} request: {e}"))
+}
+
+fn dispatch<R: Read, W: Write>(
+    request: &HostRequest,
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+) -> Result<Value, String> {
+    match request.method.as_str() {
+        "marielle.bootstrap" => {
+            request_vault_access(reader, writer, next)?;
+            let settings = load_settings(reader, writer, next)?;
+            let private = load_private_settings(reader, writer, next)?;
+            let api_key_configured = get_secret(reader, writer, next, GEMINI_API_KEY)?.is_some();
+            let conversations = list_conversations(reader, writer, next)?;
+            Ok(json!({
+                "pluginVersion":PLUGIN_VERSION,
+                "settings":settings,
+                "userInstructions":private.user_instructions,
+                "apiKeyConfigured":api_key_configured,
+                "conversations":conversations
+            }))
+        }
+        "gemini.key.set" => {
+            request_vault_access(reader, writer, next)?;
+            let params: ApiKeySetParams = parse_params(&request.params, "gemini.key.set")?;
+            let key = params.api_key.trim();
+            if key.is_empty() || key.len() > 4096 {
+                return Err("Gemini API key is empty or too long".to_string());
+            }
+            set_secret(reader, writer, next, GEMINI_API_KEY, key)?;
+            Ok(json!({"stored":true}))
+        }
+        "gemini.key.delete" => {
+            request_vault_access(reader, writer, next)?;
+            let deleted = delete_secret(reader, writer, next, GEMINI_API_KEY)?;
+            Ok(json!({"deleted":deleted}))
+        }
+        "gemini.models" => {
+            request_vault_access(reader, writer, next)?;
+            let key = get_secret(reader, writer, next, GEMINI_API_KEY)?
+                .ok_or_else(|| "configure a Gemini API key first".to_string())?;
+            Ok(json!({"models":list_gemini_models(&key)?}))
+        }
+        "settings.set" => {
+            request_vault_access(reader, writer, next)?;
+            let params: SettingsSetParams = parse_params(&request.params, "settings.set")?;
+            if !params.selected_model.is_empty() && !valid_model_id(&params.selected_model) {
+                return Err("selected model id is invalid".to_string());
+            }
+            if params.user_instructions.chars().count() > MAX_USER_INSTRUCTIONS_CHARS {
+                return Err("user instructions are too long".to_string());
+            }
+            let settings = Settings {
+                selected_model: params.selected_model,
+            };
+            let private = PrivateSettings {
+                user_instructions: params.user_instructions,
+            };
+            save_settings(reader, writer, next, &settings)?;
+            save_private_settings(reader, writer, next, &private)?;
+            Ok(json!({"settings":settings,"userInstructions":private.user_instructions}))
+        }
+        "chat.list" => {
+            request_vault_access(reader, writer, next)?;
+            Ok(json!({"conversations":list_conversations(reader, writer, next)?}))
+        }
+        "chat.create" => {
+            request_vault_access(reader, writer, next)?;
+            let conversation = new_conversation(reader, writer, next)?;
+            Ok(json!({"conversation":conversation}))
+        }
+        "chat.load" => {
+            request_vault_access(reader, writer, next)?;
+            let params: ConversationIdParams = parse_params(&request.params, "chat.load")?;
+            Ok(json!({"conversation":load_conversation(reader, writer, next, &params.conversation_id)?}))
+        }
+        "chat.delete" => {
+            request_vault_access(reader, writer, next)?;
+            let params: ConversationIdParams = parse_params(&request.params, "chat.delete")?;
+            if !valid_conversation_id(&params.conversation_id) {
+                return Err("conversation id is invalid".to_string());
+            }
+            let mut catalog = load_catalog(reader, writer, next)?;
+            catalog
+                .conversation_ids
+                .retain(|id| id != &params.conversation_id);
+            save_catalog(reader, writer, next, &catalog)?;
+            let deleted =
+                delete_document(reader, writer, next, &conversation_key(&params.conversation_id))?;
+            Ok(json!({"deleted":deleted}))
+        }
+        "chat.send" => {
+            request_vault_access(reader, writer, next)?;
+            let params: SendParams = parse_params(&request.params, "chat.send")?;
+            let text = params.text.trim();
+            if text.is_empty() {
+                return Err("message is empty".to_string());
+            }
+            if text.chars().count() > MAX_MESSAGE_CHARS {
+                return Err("message is too long".to_string());
+            }
+            let settings = load_settings(reader, writer, next)?;
+            if settings.selected_model.is_empty() {
+                return Err("select a Gemini model first".to_string());
+            }
+            let private = load_private_settings(reader, writer, next)?;
+            let api_key = get_secret(reader, writer, next, GEMINI_API_KEY)?
+                .ok_or_else(|| "configure a Gemini API key first".to_string())?;
+            let mut conversation =
+                load_conversation(reader, writer, next, &params.conversation_id)?;
+            let stamp = now_ms();
+            if conversation.messages.is_empty() {
+                conversation.title = title_from_message(text);
+            }
+            conversation.messages.push(Message {
+                role: "user".to_string(),
+                text: text.to_string(),
+                created_at: stamp,
+            });
+            conversation.updated_at = stamp;
+            save_conversation(reader, writer, next, &conversation)?;
+            emit_event(
+                writer,
+                "marielle.chat.started",
+                json!({"conversationId":conversation.id}),
+            )?;
+            let answer = stream_gemini(
+                writer,
+                &api_key,
+                &settings.selected_model,
+                &effective_system_prompt(&private),
+                &conversation,
+            )?;
+            let stamp = now_ms();
+            conversation.messages.push(Message {
+                role: "assistant".to_string(),
+                text: answer.clone(),
+                created_at: stamp,
+            });
+            conversation.updated_at = stamp;
+            save_conversation(reader, writer, next, &conversation)?;
+            emit_event(
+                writer,
+                "marielle.chat.done",
+                json!({"conversationId":conversation.id}),
+            )?;
+            Ok(json!({
+                "conversation":conversation,
+                "assistantText":answer
+            }))
+        }
+        method => Err(format!("unsupported plugin method: {method}")),
+    }
+}
+
+fn run() -> Result<(), String> {
+    let mut stdin = io::stdin().lock();
+    let mut stdout = io::stdout().lock();
+
+    write_frame(
+        &mut stdout,
+        &PluginHello {
+            message_type: "plugin.hello",
+            plugin_id: PLUGIN_ID,
+            api_version: API_VERSION,
+            plugin_version: PLUGIN_VERSION,
+        },
+    )?;
+
+    let payload = read_frame(&mut stdin)?
+        .ok_or_else(|| "host closed stream before host.ready".to_string())?;
+    let ready: HostReady =
+        serde_json::from_slice(&payload).map_err(|e| format!("invalid host.ready: {e}"))?;
+    if ready.message_type != "host.ready"
+        || ready.plugin_id != PLUGIN_ID
+        || ready.api_version != API_VERSION
+    {
+        return Err("RemoteHand rejected Plugin API v1 startup contract".to_string());
+    }
+
+    const REQUIRED: &[&str] = &[
+        "network.connect",
+        "vault.secrets.read",
+        "vault.secrets.write",
+        "vault.documents.read",
+        "vault.documents.write",
+        "vault.access.request",
+        "storage.plugin",
+    ];
+    for permission in REQUIRED {
+        if !ready
+            .granted_permissions
+            .iter()
+            .any(|granted| granted == permission)
+        {
+            return Err(format!("RemoteHand did not grant required permission: {permission}"));
+        }
+    }
+
+    let mut next_host_request_id = 0u64;
+    while let Some(payload) = read_frame(&mut stdin)? {
+        let request: HostRequest =
+            serde_json::from_slice(&payload).map_err(|e| format!("invalid host request: {e}"))?;
+        if request.message_type != "host.request" {
+            return Err(format!(
+                "unexpected Plugin API v1 message type: {}",
+                request.message_type
+            ));
+        }
+        let (ok, result, error) = match dispatch(
+            &request,
+            &mut stdin,
+            &mut stdout,
+            &mut next_host_request_id,
+        ) {
+            Ok(result) => (true, result, String::new()),
+            Err(error) => {
+                let _ = emit_event(
+                    &mut stdout,
+                    "marielle.chat.error",
+                    json!({"message":error}),
+                );
+                (false, Value::Null, error)
+            }
+        };
+        write_frame(
+            &mut stdout,
+            &PluginResponse {
+                message_type: "plugin.response",
+                request_id: request.request_id,
+                ok,
+                result,
+                error,
+            },
+        )?;
+    }
+    Ok(())
+}
+
+fn main() {
+    if let Err(error) = run() {
+        eprintln!("RemoteHand Marielle Chat plugin failed: {error}");
+        std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn runtime_version_matches_manifest() {
+        let manifest: Value =
+            serde_json::from_str(include_str!("../plugin.json")).expect("parse plugin.json");
+        assert_eq!(manifest["version"], PLUGIN_VERSION);
+        assert_eq!(manifest["id"], PLUGIN_ID);
+        assert_eq!(manifest["apiVersion"], API_VERSION);
+    }
+
+    #[test]
+    fn default_identity_is_marielle() {
+        assert_eq!(
+            DEFAULT_SYSTEM_PROMPT,
+            "You are Marielle, a warm and helpful AI companion."
+        );
+    }
+
+    #[test]
+    fn user_instructions_layer_after_identity() {
+        let prompt = effective_system_prompt(&PrivateSettings {
+            user_instructions: "Prefer concise answers.".to_string(),
+        });
+        assert!(prompt.starts_with(DEFAULT_SYSTEM_PROMPT));
+        assert!(prompt.contains("Additional user instructions:"));
+        assert!(prompt.ends_with("Prefer concise answers."));
+    }
+
+    #[test]
+    fn validates_model_ids() {
+        assert!(valid_model_id("gemini-3.6-flash"));
+        assert!(valid_model_id("gemini-3.1-pro-preview"));
+        assert!(!valid_model_id("models/gemini-3.6-flash"));
+        assert!(!valid_model_id("../escape"));
+    }
+
+    #[test]
+    fn builds_titles_from_first_message() {
+        assert_eq!(title_from_message("  hello   world  "), "hello world");
+        assert_eq!(title_from_message("   "), "New chat");
+    }
+
+    #[test]
+    fn validates_conversation_ids() {
+        assert!(valid_conversation_id("chat-123-42"));
+        assert!(!valid_conversation_id("../chat"));
+        assert!(!valid_conversation_id("chat/123"));
+    }
+}
