@@ -1,50 +1,108 @@
 # RemoteHand Marielle Chat
 
-Marielle Chat is a planned RemoteHand-native AI assistant plugin.
+Marielle Chat is a RemoteHand-native AI assistant plugin.
 
 Repository: `webbytenchi/remotehand-plugin-marielle-chat`
 
 ## Status
 
-Idea/design stage. Implementation should begin only after the RemoteHand Vault architecture and secure credential-storage path are ready.
+**v0.1.0 foundation is now under active implementation on top of the RemoteHand v1.3.x Vault and Plugin API v1 runtime.**
 
-## Core Design
+The first provider is Gemini, but Marielle's identity is deliberately independent from Gemini so additional providers can be added later without redefining Marielle.
 
-- **Marielle identity first.** Marielle's default personality and behavior live in a reusable Marielle system prompt.
-- **Gemini first provider.** Gemini is the initial backend/provider, but Marielle must not be architecturally tied to Gemini.
-- **Layered instructions.** User-editable optional instructions are layered on top of the default Marielle system prompt.
-- **Vault-backed credentials.** The Gemini API key is stored through RemoteHand Vault; plugins must not own or expose the Vault master key.
-- **Local conversation history.** Chats are retained locally under a clearly defined privacy/storage model.
-- **Model selector.** Users can choose among supported Gemini models.
-- **Streaming responses.** Responses should render progressively as they arrive.
-- **Markdown and code rendering.** Chat output should support readable Markdown and code blocks.
+## v0.1.0 scope
 
-## Architecture Direction
+- built-in Marielle identity: “You are Marielle, a warm and helpful AI companion.”
+- optional user-editable instructions layered on top of the Marielle identity
+- Gemini as the first provider
+- Gemini API key stored in RemoteHand Vault
+- dynamic Gemini model discovery and model selector
+- streamed Gemini responses
+- encrypted local conversation history in RemoteHand Vault
+- Markdown and code rendering
+- RemoteHand theme integration
+- Vault lock redaction
 
-Keep Marielle's identity/personality separate from the provider implementation:
+## Architecture
 
-```text
-Marielle identity / system prompt
-            |
-            v
-   provider abstraction
-            |
-            v
-      Gemini adapter
-```
+~~~text
+Marielle identity
+      +
+optional user instructions
+      |
+      v
+provider-facing request
+      |
+      v
+Gemini adapter
+~~~
 
-This separation should allow future provider adapters such as Ollama, OpenAI, or others without changing Marielle's identity.
+The plugin panel is sandboxed and performs no direct network requests. The native plugin runtime owns Gemini REST calls.
 
-## Possible Later Features
+## Privacy and storage
 
-- Saved prompt/persona profiles such as Default, Coding, Sysadmin, and Research.
-- Additional providers through the same provider abstraction.
-- More advanced conversation organization and export features after the core chat experience is stable.
+### Vault-backed private data
 
-## Dependency Order
+The following are stored through RemoteHand Vault:
 
-1. Design and implement RemoteHand Vault in the main `webbytenchi/remotehand` repository.
-2. Use Vault for secure Gemini credential storage.
-3. Build Marielle Chat on top of that foundation.
+- Gemini API key
+- conversation catalog
+- conversation messages/history
+- optional user instructions
 
-The Browser plugin is not a dependency and is currently off the active RemoteHand roadmap.
+The plugin never receives the Vault passphrase or core Vault key.
+
+### Plaintext plugin settings
+
+Only non-secret preferences such as the selected Gemini model are stored through `storage.plugin`.
+
+## RemoteHand permissions
+
+v0.1.0 declares:
+
+- `network.connect`
+- `vault.secrets.read`
+- `vault.secrets.write`
+- `vault.documents.read`
+- `vault.documents.write`
+- `vault.access.request`
+- `storage.plugin`
+
+Plugin API remains **v1**.
+
+## Build on Windows
+
+~~~powershell
+cd C:\Users\Ringo\remotehand-plugin-marielle-chat
+cargo test
+powershell.exe -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1
+~~~
+
+The build script produces:
+
+~~~text
+dist\remotehand-marielle-chat-windows-x86_64
+dist\remotehand-marielle-chat-v0.1.0-windows-x86_64.zip
+dist\SHA256SUMS.txt
+~~~
+
+## Development
+
+Current foundation branch:
+
+~~~text
+emma-marielle-v0.1.0-foundation
+~~~
+
+See [docs/V0.1.0-SPEC.md](docs/V0.1.0-SPEC.md) for the approved implementation boundary and privacy/storage model.
+
+## Planned later work
+
+After the core chat experience is stable:
+
+- additional providers such as Ollama or OpenAI
+- saved prompt/persona profiles
+- attachments and multimodal chat
+- tool/function calling
+- conversation rename/export features
+- stop-generation/cancellation
