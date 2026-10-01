@@ -20,7 +20,10 @@
     "vault.documents.read",
     "vault.documents.write",
     "vault.access.request",
-    "storage.plugin"
+    "storage.plugin",
+    "vault.blobs.read",
+    "vault.blobs.write",
+    "files.open"
   ],
   "contributes": {
     "sidebar": [
