@@ -208,6 +208,8 @@ struct ModuleUsage {
     module_name: String,
     count: u32,
     #[serde(default)]
+    elapsed_ms: u64,
+    #[serde(default)]
     activities: Vec<ModuleActivityUsage>,
 }
 
@@ -223,6 +225,8 @@ struct Message {
     attachment_ids: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     module_usage: Vec<ModuleUsage>,
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    response_elapsed_ms: u64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -320,6 +324,7 @@ struct ModuleIntercept {
     module: modules::InstalledModule,
     continuation_text: Option<String>,
     job_request: Option<Value>,
+    hook_elapsed_ms: u64,
 }
 
 impl Default for ModuleSettingsState {
@@ -329,6 +334,10 @@ impl Default for ModuleSettingsState {
             enabled_ids: Vec::new(),
         }
     }
+}
+
+fn is_zero_u64(value: &u64) -> bool {
+    *value == 0
 }
 
 fn write_frame<W: Write, T: Serialize>(writer: &mut W, value: &T) -> Result<(), String> {
@@ -1346,6 +1355,7 @@ fn apply_response_modules(
         if !modules::has_permission(module, "responses.intercept") {
             continue;
         }
+        let hook_started = Instant::now();
         let result = modules::call_module(
             module,
             "responses.before_commit",
@@ -1354,6 +1364,7 @@ fn apply_response_modules(
                 "text":assistant_text
             }),
         )?;
+        let hook_elapsed_ms = hook_started.elapsed().as_millis() as u64;
         if result.get("suppress").and_then(Value::as_bool).unwrap_or(false) {
             if !modules::has_permission(module, "provider.continue") {
                 return Err(format!(
@@ -1387,6 +1398,7 @@ fn apply_response_modules(
                 module: module.clone(),
                 continuation_text,
                 job_request,
+                hook_elapsed_ms,
             }));
         }
     }
@@ -1747,12 +1759,14 @@ fn record_module_usage(
     usage: &mut Vec<ModuleUsage>,
     module: &modules::InstalledModule,
     activity: &str,
+    elapsed_ms: u64,
 ) {
     if let Some(entry) = usage
         .iter_mut()
         .find(|entry| entry.module_id == module.manifest.id)
     {
         entry.count = entry.count.saturating_add(1);
+        entry.elapsed_ms = entry.elapsed_ms.saturating_add(elapsed_ms);
         if let Some(activity_entry) = entry
             .activities
             .iter_mut()
@@ -1772,6 +1786,7 @@ fn record_module_usage(
         module_id: module.manifest.id.clone(),
         module_name: module.manifest.name.clone(),
         count: 1,
+        elapsed_ms,
         activities: vec![ModuleActivityUsage {
             activity: activity.to_string(),
             count: 1,
@@ -2342,6 +2357,7 @@ fn dispatch<R: Read, W: Write>(
             }))
         }
         "chat.send" => {
+            let response_started = Instant::now();
             request_vault_access(reader, writer, next)?;
             let params: SendParams = parse_params(&request.params, "chat.send")?;
             let text = params.text.trim();
@@ -2401,6 +2417,7 @@ fn dispatch<R: Read, W: Write>(
                 created_at: stamp,
                 attachment_ids,
                 module_usage: Vec::new(),
+                response_elapsed_ms: 0,
             });
             pending.updated_at = stamp;
 
@@ -2435,7 +2452,7 @@ fn dispatch<R: Read, W: Write>(
                         &candidate,
                     )? {
                         let activity = module_activity_kind(intercept.job_request.as_ref());
-                        record_module_usage(&mut module_usage, &intercept.module, activity);
+                        let module_started = Instant::now();
                         emit_module_activity(
                             writer,
                             &provider_conversation.id,
@@ -2469,6 +2486,15 @@ fn dispatch<R: Read, W: Write>(
                             "finished",
                         );
                         let continuation = continuation_result?;
+                        let module_elapsed_ms = intercept
+                            .hook_elapsed_ms
+                            .saturating_add(module_started.elapsed().as_millis() as u64);
+                        record_module_usage(
+                            &mut module_usage,
+                            &intercept.module,
+                            activity,
+                            module_elapsed_ms,
+                        );
                         let hidden_stamp = now_ms();
                         provider_conversation.messages.push(Message {
                             role: "assistant".to_string(),
@@ -2477,6 +2503,7 @@ fn dispatch<R: Read, W: Write>(
                             created_at: hidden_stamp,
                             attachment_ids: Vec::new(),
                             module_usage: Vec::new(),
+                            response_elapsed_ms: 0,
                         });
                         provider_conversation.messages.push(Message {
                             role: "user".to_string(),
@@ -2485,6 +2512,7 @@ fn dispatch<R: Read, W: Write>(
                             created_at: hidden_stamp,
                             attachment_ids: Vec::new(),
                             module_usage: Vec::new(),
+                            response_elapsed_ms: 0,
                         });
                         provider_conversation.updated_at = hidden_stamp;
                         if iteration + 1 == modules::MAX_TOOL_ITERATIONS {
@@ -2511,6 +2539,7 @@ fn dispatch<R: Read, W: Write>(
             }
 
             let stamp = now_ms();
+            let response_elapsed_ms = response_started.elapsed().as_millis() as u64;
             pending.messages.push(Message {
                 role: "assistant".to_string(),
                 text: answer.clone(),
@@ -2518,6 +2547,7 @@ fn dispatch<R: Read, W: Write>(
                 created_at: stamp,
                 attachment_ids: Vec::new(),
                 module_usage,
+                response_elapsed_ms,
             });
             pending.updated_at = stamp;
             save_conversation(reader, writer, next, &pending)?;
@@ -2673,11 +2703,12 @@ mod tests {
             directory: PathBuf::new(),
         };
         let mut usage = Vec::new();
-        record_module_usage(&mut usage, &module, "memory");
-        record_module_usage(&mut usage, &module, "memory");
-        record_module_usage(&mut usage, &module, "shell");
+        record_module_usage(&mut usage, &module, "memory", 7);
+        record_module_usage(&mut usage, &module, "memory", 11);
+        record_module_usage(&mut usage, &module, "shell", 13);
         assert_eq!(usage.len(), 1);
         assert_eq!(usage[0].count, 3);
+        assert_eq!(usage[0].elapsed_ms, 31);
         assert_eq!(usage[0].activities[0].activity, "memory");
         assert_eq!(usage[0].activities[0].count, 2);
         assert_eq!(usage[0].activities[1].activity, "shell");
@@ -2699,6 +2730,7 @@ mod tests {
                 created_at: 1,
                 attachment_ids: Vec::new(),
                 module_usage: Vec::new(),
+                response_elapsed_ms: 0,
             }],
         };
         let value = conversation_for_ui(&conversation).expect("sanitize conversation");
