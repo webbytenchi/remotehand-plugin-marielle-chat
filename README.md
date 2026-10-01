@@ -37,7 +37,7 @@ The first provider is Gemini, but Marielle's identity is deliberately independen
 - collapsible conversation sidebar with the preference stored in plugin settings
 - Gemini Flash-Lite Latest preferred as the default discovered model when available; saved user selection still wins
 - transcript text selection enabled for normal multi-message copy workflows
-- pending assistant replies show “Marielle is thinking…” inside the Marielle message instead of in the composer status area
+- pending assistant replies show “Marielle is thinking…” inside the Marielle message instead of in the composer status area; the line is italic/muted and the three dots animate until streaming begins
 - chat typography inherits RemoteHand's configured Interface font and size; code remains monospace
 - RemoteHand theme integration
 - Vault lock redaction
