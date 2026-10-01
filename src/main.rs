@@ -131,7 +131,7 @@ fn default_user_instructions() -> String {
 impl Default for PrivateSettings {
     fn default() -> Self {
         Self {
-            version: 1,
+            version: 2,
             user_instructions: default_user_instructions(),
         }
     }
@@ -875,11 +875,14 @@ fn load_private_settings<R: Read, W: Write>(
     };
     let mut settings: PrivateSettings =
         serde_json::from_str(&raw).map_err(|e| format!("private settings are invalid: {e}"))?;
-    if settings.version == 0 {
-        settings.version = 1;
-        if settings.user_instructions.trim().is_empty() {
+    if settings.version < 2 {
+        let prior_default = "Be a warm and helpful AI companion.";
+        if settings.user_instructions.trim().is_empty()
+            || settings.user_instructions.trim() == prior_default
+        {
             settings.user_instructions = default_user_instructions();
         }
+        settings.version = 2;
         save_private_settings(reader, writer, next, &settings)?;
     }
     Ok(settings)
@@ -1304,7 +1307,7 @@ fn dispatch<R: Read, W: Write>(
                 selected_model: params.selected_model,
             };
             let private = PrivateSettings {
-                version: 1,
+                version: 2,
                 user_instructions: params.user_instructions,
             };
             save_settings(reader, writer, next, &settings)?;
@@ -1632,18 +1635,34 @@ mod tests {
         let mut settings: PrivateSettings =
             serde_json::from_str(r#"{"userInstructions":""}"#).expect("parse legacy settings");
         assert_eq!(settings.version, 0);
-        if settings.version == 0 && settings.user_instructions.trim().is_empty() {
-            settings.version = 1;
+        if settings.version < 2 && settings.user_instructions.trim().is_empty() {
+            settings.version = 2;
             settings.user_instructions = default_user_instructions();
         }
-        assert_eq!(settings.version, 1);
+        assert_eq!(settings.version, 2);
         assert_eq!(settings.user_instructions, DEFAULT_USER_INSTRUCTIONS);
+    }
+
+    #[test]
+    fn prior_default_instructions_migrate_to_companion_wording() {
+        let mut settings = PrivateSettings {
+            version: 1,
+            user_instructions: "Be a warm and helpful AI companion.".to_string(),
+        };
+        if settings.version < 2
+            && settings.user_instructions.trim() == "Be a warm and helpful AI companion."
+        {
+            settings.version = 2;
+            settings.user_instructions = default_user_instructions();
+        }
+        assert_eq!(settings.version, 2);
+        assert_eq!(settings.user_instructions, "Be a warm and helpful companion.");
     }
 
     #[test]
     fn user_instructions_layer_after_identity() {
         let prompt = effective_system_prompt(&PrivateSettings {
-            version: 1,
+            version: 2,
             user_instructions: "Prefer concise answers.".to_string(),
         });
         assert!(prompt.starts_with(DEFAULT_SYSTEM_PROMPT));
