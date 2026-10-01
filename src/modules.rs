@@ -12,6 +12,7 @@ use std::time::Duration;
 use zip::ZipArchive;
 
 pub const MODULE_API_VERSION: u32 = 1;
+pub const HOST_VERSION: &str = "0.2.0";
 pub const MAX_MODULE_FRAME_BYTES: usize = 1024 * 1024;
 pub const MAX_MODULE_HOOK_TEXT_CHARS: usize = 400_000;
 pub const MAX_TOOL_ITERATIONS: usize = 8;
@@ -47,6 +48,7 @@ pub struct ModuleManifest {
     pub name: String,
     pub version: String,
     pub api_version: u32,
+    pub min_marielle_version: String,
     #[serde(default)]
     pub description: String,
     #[serde(default)]
@@ -132,6 +134,18 @@ fn valid_version(value: &str) -> bool {
         })
 }
 
+fn parse_release_version(value: &str) -> Option<(u64, u64, u64)> {
+    let core = value.split(['-', '+']).next()?;
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    let patch = parts.next()?.parse().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((major, minor, patch))
+}
+
 fn valid_relative_path(value: &str) -> bool {
     if value.is_empty() || value.len() > 512 {
         return false;
@@ -159,6 +173,16 @@ pub fn validate_manifest(manifest: &ModuleManifest) -> Result<(), String> {
         return Err(format!(
             "module API mismatch: module requires {}, Marielle supports {}",
             manifest.api_version, MODULE_API_VERSION
+        ));
+    }
+    let minimum = parse_release_version(&manifest.min_marielle_version)
+        .ok_or_else(|| "module minimum Marielle version is invalid".to_string())?;
+    let host = parse_release_version(HOST_VERSION)
+        .ok_or_else(|| "Marielle host version is invalid".to_string())?;
+    if host < minimum {
+        return Err(format!(
+            "module requires Marielle {} or newer",
+            manifest.min_marielle_version
         ));
     }
     if manifest.description.chars().count() > 2000 {
@@ -207,7 +231,13 @@ pub fn modules_root() -> Result<PathBuf, String> {
     let plugin_dir = bin_dir
         .parent()
         .ok_or_else(|| "cannot locate Marielle plugin directory".to_string())?;
-    Ok(plugin_dir.join("modules"))
+    let plugins_dir = plugin_dir
+        .parent()
+        .ok_or_else(|| "cannot locate RemoteHand plugins directory".to_string())?;
+    let data_dir = plugins_dir
+        .parent()
+        .ok_or_else(|| "cannot locate RemoteHand data directory".to_string())?;
+    Ok(data_dir.join("marielle-chat").join("modules"))
 }
 
 fn read_manifest(path: &Path) -> Result<ModuleManifest, String> {
@@ -619,6 +649,7 @@ mod tests {
             name: "Chat2Hand".to_string(),
             version: "0.1.0".to_string(),
             api_version: MODULE_API_VERSION,
+            min_marielle_version: "0.2.0".to_string(),
             description: "test".to_string(),
             permissions: vec![
                 "messages.inspect".to_string(),
@@ -667,6 +698,13 @@ mod tests {
     fn rejects_api_mismatch() {
         let mut value = manifest();
         value.api_version = MODULE_API_VERSION + 1;
+        assert!(validate_manifest(&value).is_err());
+    }
+
+    #[test]
+    fn rejects_future_marielle_requirement() {
+        let mut value = manifest();
+        value.min_marielle_version = "9.0.0".to_string();
         assert!(validate_manifest(&value).is_err());
     }
 }
