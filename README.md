@@ -152,3 +152,5 @@ After the core chat experience is stable:
 - compact narrow-width layout keeps chat text readable without horizontal clipping
 
 - narrow-width sidebar drawer remains available without squeezing or blanking the chat pane
+
+- clicking the exposed chat area closes the narrow-width sidebar drawer
