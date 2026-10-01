@@ -522,12 +522,8 @@ fn upload_attachment_from_path<R: Read, W: Write>(
     reader: &mut R,
     writer: &mut W,
     next: &mut u64,
-    conversation_id: &str,
     path: PathBuf,
 ) -> Result<Attachment, String> {
-    if !valid_conversation_id(conversation_id) {
-        return Err("conversation id is invalid".to_string());
-    }
     request_vault_access(reader, writer, next)?;
 
     let metadata =
@@ -557,7 +553,7 @@ fn upload_attachment_from_path<R: Read, W: Write>(
         .unwrap_or_default()
         .as_nanos();
     let id = format!("att-{}-{nonce}", std::process::id());
-    let blob_key = format!("attachment/{conversation_id}/{id}");
+    let blob_key = format!("attachment/{id}");
 
     let begin = call_host(
         reader,
@@ -634,6 +630,7 @@ fn upload_attachment_from_path<R: Read, W: Write>(
         media_type,
         size,
         blob_key,
+        created_at: now_ms(),
     })
 }
 
@@ -641,7 +638,6 @@ fn pick_attachment<R: Read, W: Write>(
     reader: &mut R,
     writer: &mut W,
     next: &mut u64,
-    conversation_id: &str,
 ) -> Result<Option<Attachment>, String> {
     let opened = call_host(
         reader,
@@ -662,7 +658,7 @@ fn pick_attachment<R: Read, W: Write>(
         .get("path")
         .and_then(Value::as_str)
         .ok_or_else(|| "host file.open did not return a path".to_string())?;
-    upload_attachment_from_path(reader, writer, next, conversation_id, PathBuf::from(path)).map(Some)
+    upload_attachment_from_path(reader, writer, next, PathBuf::from(path)).map(Some)
 }
 
 fn delete_attachment_blob<R: Read, W: Write>(
@@ -733,13 +729,106 @@ fn read_attachment_data<R: Read, W: Write>(
     Ok(STANDARD_NO_PAD.encode(bytes))
 }
 
-fn conversation_blob_keys(conversation: &Conversation) -> Vec<String> {
-    conversation
-        .messages
-        .iter()
-        .flat_map(|message| message.attachments.iter())
-        .map(|attachment| attachment.blob_key.clone())
-        .collect()
+
+fn load_attachment_library<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+) -> Result<AttachmentLibrary, String> {
+    let Some(raw) = get_document(reader, writer, next, ATTACHMENT_LIBRARY_KEY)? else {
+        return Ok(AttachmentLibrary::default());
+    };
+    let mut library: AttachmentLibrary =
+        serde_json::from_str(&raw).map_err(|e| format!("attachment library is invalid: {e}"))?;
+    library.version = 1;
+    library.items.retain(|item| validate_attachment(item).is_ok());
+    library.items.sort_by_key(|item| std::cmp::Reverse(item.created_at));
+    library.items.dedup_by(|a, b| a.id == b.id);
+    Ok(library)
+}
+
+fn save_attachment_library<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    library: &AttachmentLibrary,
+) -> Result<(), String> {
+    let raw = serde_json::to_string(library).map_err(|e| e.to_string())?;
+    set_document(reader, writer, next, ATTACHMENT_LIBRARY_KEY, &raw)
+}
+
+fn add_library_attachment<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    attachment: Attachment,
+) -> Result<Attachment, String> {
+    validate_attachment(&attachment)?;
+    let mut library = load_attachment_library(reader, writer, next)?;
+    library.items.retain(|item| item.id != attachment.id);
+    library.items.insert(0, attachment.clone());
+    save_attachment_library(reader, writer, next, &library)?;
+    Ok(attachment)
+}
+
+fn resolve_attachment_ids<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    ids: &[String],
+) -> Result<Vec<Attachment>, String> {
+    if ids.len() > MAX_ATTACHMENTS_PER_MESSAGE {
+        return Err(format!(
+            "a message can include at most {MAX_ATTACHMENTS_PER_MESSAGE} attachments"
+        ));
+    }
+    let library = load_attachment_library(reader, writer, next)?;
+    let mut result = Vec::new();
+    let mut total = 0u64;
+    for id in ids {
+        if result.iter().any(|item: &Attachment| &item.id == id) {
+            continue;
+        }
+        let attachment = library
+            .items
+            .iter()
+            .find(|item| &item.id == id)
+            .cloned()
+            .ok_or_else(|| format!("saved attachment was not found: {id}"))?;
+        validate_attachment(&attachment)?;
+        total = total
+            .checked_add(attachment.size)
+            .ok_or_else(|| "attachment total size overflowed".to_string())?;
+        if total > MAX_ATTACHMENT_TOTAL_BYTES {
+            return Err(format!(
+                "attachments exceed the current {} MiB per-message limit",
+                MAX_ATTACHMENT_TOTAL_BYTES / 1024 / 1024
+            ));
+        }
+        result.push(attachment);
+    }
+    Ok(result)
+}
+
+fn attachment_referenced<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    id: &str,
+) -> Result<bool, String> {
+    let catalog = load_catalog(reader, writer, next)?;
+    for conversation_id in catalog.conversation_ids {
+        if let Ok(conversation) = load_conversation(reader, writer, next, &conversation_id) {
+            if conversation
+                .messages
+                .iter()
+                .any(|message| message.attachment_ids.iter().any(|item| item == id))
+            {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 fn load_settings<R: Read, W: Write>(
