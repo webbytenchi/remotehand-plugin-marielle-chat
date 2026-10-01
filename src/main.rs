@@ -1312,7 +1312,10 @@ fn conversation_for_ui(conversation: &Conversation) -> Result<Value, String> {
     Ok(value)
 }
 
-fn apply_before_send_modules(
+fn apply_before_send_modules<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
     enabled: &[modules::InstalledModule],
     conversation_id: &str,
     original_text: &str,
@@ -1323,31 +1326,65 @@ fn apply_before_send_modules(
         if !modules::has_permission(module, "messages.inspect") {
             continue;
         }
-        let result = modules::call_module(
-            module,
-            "messages.before_send",
-            json!({
+
+        let mut job_result: Option<Value> = None;
+        let mut completed = false;
+        for _ in 0..modules::MAX_TOOL_ITERATIONS {
+            let mut params = json!({
                 "conversationId":conversation_id,
                 "text":effective,
                 "attachmentIds":attachment_ids
-            }),
-        )?;
-        if let Some(replacement) = result.get("text").and_then(Value::as_str) {
-            if replacement != effective {
-                if !modules::has_permission(module, "messages.transform") {
-                    return Err(format!(
-                        "module {} attempted to transform a message without messages.transform",
-                        module.manifest.id
-                    ));
-                }
-                if replacement.chars().count() > modules::MAX_MODULE_HOOK_TEXT_CHARS {
-                    return Err(format!(
-                        "module {} returned an oversized transformed message",
-                        module.manifest.id
-                    ));
-                }
-                effective = replacement.to_string();
+            });
+            if let Some(result) = job_result.take() {
+                params["jobResult"] = result;
             }
+
+            let result = modules::call_module(
+                module,
+                "messages.before_send",
+                params,
+            )?;
+
+            if let Some(job_request) = result.get("jobRequest") {
+                let result = execute_module_job(
+                    reader,
+                    writer,
+                    next,
+                    module,
+                    job_request,
+                )?;
+                job_result = Some(result);
+                continue;
+            }
+
+            if let Some(replacement) = result.get("text").and_then(Value::as_str) {
+                if replacement != effective {
+                    if !modules::has_permission(module, "messages.transform") {
+                        return Err(format!(
+                            "module {} attempted to transform a message without messages.transform",
+                            module.manifest.id
+                        ));
+                    }
+                    if replacement.chars().count() > modules::MAX_MODULE_HOOK_TEXT_CHARS {
+                        return Err(format!(
+                            "module {} returned an oversized transformed message",
+                            module.manifest.id
+                        ));
+                    }
+                    effective = replacement.to_string();
+                }
+            }
+
+            completed = true;
+            break;
+        }
+
+        if !completed {
+            return Err(format!(
+                "module {} before-send job loop exceeded {} iterations",
+                module.manifest.id,
+                modules::MAX_TOOL_ITERATIONS
+            ));
         }
     }
     Ok(effective)
@@ -2557,6 +2594,9 @@ fn dispatch<R: Read, W: Write>(
             }
 
             let effective_text = apply_before_send_modules(
+                reader,
+                writer,
+                next,
                 &enabled,
                 &conversation.id,
                 text,
@@ -2901,6 +2941,27 @@ mod tests {
         });
         assert_eq!(sample["shell"], "powershell.exe");
         assert_eq!(sample["platform"], "windows");
+    }
+
+    #[test]
+    fn before_send_job_requests_require_jobs_execute() {
+        let module = modules::InstalledModule {
+            manifest: modules::ModuleManifest {
+                id: "test".to_string(),
+                name: "Test".to_string(),
+                version: "0.1.0".to_string(),
+                api_version: modules::MODULE_API_VERSION,
+                min_marielle_version: "0.2.0".to_string(),
+                description: String::new(),
+                permissions: vec!["messages.inspect".to_string()],
+                runtime: modules::ModuleRuntime {
+                    kind: "executable".to_string(),
+                    entrypoints: HashMap::new(),
+                },
+            },
+            directory: PathBuf::new(),
+        };
+        assert!(!modules::has_permission(&module, "jobs.execute"));
     }
 
     #[test]
