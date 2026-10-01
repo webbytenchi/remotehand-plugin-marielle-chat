@@ -334,8 +334,8 @@ async function send(){
     await ensureConversation();state.sending=true;sendButton.disabled=true;$("attachButton").disabled=true;modelSelect.disabled=true;
     const sendPromise=request("chat.send",{conversationId:state.current.id,text,attachmentIds:draftIds});
     if(messages.querySelector(".empty"))messages.innerHTML="";
-    addMessage("user",text,draftIds,false,true);streamText="";addMessage("assistant","",[],true,true);
-    composer.value="";state.pendingAttachmentIds=[];renderPendingAttachments();resizeComposer();setStatus("Marielle is thinking…");
+    addMessage("user",text,draftIds,false,true);streamText="";addMessage("assistant","Marielle is thinking…",[],true,true);
+    composer.value="";state.pendingAttachmentIds=[];renderPendingAttachments();resizeComposer();setStatus("");
     const result=await sendPromise;
     state.current=result.conversation;renderMessages();renderHeader();await refreshConversationList();setStatus("");
   }catch(error){
