@@ -2642,7 +2642,7 @@ fn dispatch<R: Read, W: Write>(
                         )?;
                         let mut job_result: Option<Value> = None;
                         let mut job_elapsed_ms = 0u64;
-                        let continuation_result = if let Some(text) = intercept.continuation_text.as_ref() {
+                        let continuation_result: Result<String, String> = if let Some(text) = intercept.continuation_text.as_ref() {
                             Ok(text.clone())
                         } else {
                             let request = intercept
