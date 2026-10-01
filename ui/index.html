@@ -246,10 +246,10 @@ async function send(){
     const result=await request("chat.send",{conversationId:state.current.id,text,attachmentIds:draftIds});
     state.current=result.conversation;renderMessages();renderHeader();await refreshConversationList();setStatus("");
   }catch(error){
+    const errorMessage=String(error);
     if(streamNode){streamNode.classList.remove("streaming-caret");if(!streamText)streamNode.textContent=""}
-    composer.value=draftText;state.pendingAttachmentIds=draftIds.filter(id=>attachmentById(id));renderPendingAttachments();resizeComposer();setStatus(String(error));
     try{if(state.current)await loadConversation(state.current.id)}catch(ignore){}
-    composer.value=draftText;state.pendingAttachmentIds=draftIds.filter(id=>attachmentById(id));renderPendingAttachments();resizeComposer();
+    composer.value=draftText;state.pendingAttachmentIds=draftIds.filter(id=>attachmentById(id));renderPendingAttachments();resizeComposer();setStatus(errorMessage);
   }finally{state.sending=false;sendButton.disabled=false;$("attachButton").disabled=false;modelSelect.disabled=!state.models.length;composer.focus()}
 }
 async function saveSettings(){const result=await request("settings.set",{selectedModel:state.settings.selectedModel||"",userInstructions:state.userInstructions||""});state.settings=result.settings||state.settings;if(result.userInstructions!==undefined)state.userInstructions=result.userInstructions}
