@@ -25,7 +25,10 @@ The first provider is Gemini, but Marielle's identity is deliberately independen
 - saved attachment browsing and reuse
 - native drag-and-drop attachment intake
 - Markdown and code rendering
-- whole-reply and code-block copy actions
+- icon-only whole-reply and code-block copy actions
+- Read aloud for Marielle replies using the WebView/browser speech synthesis voice
+- inline thumbnails for image attachments in user messages with larger preview
+- collapsible conversation sidebar with the preference stored in plugin settings
 - RemoteHand theme integration
 - Vault lock redaction
 
