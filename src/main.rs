@@ -1119,23 +1119,48 @@ fn list_gemini_models(api_key: &str) -> Result<Vec<Value>, String> {
     Ok(models)
 }
 
-fn gemini_contents(conversation: &Conversation) -> Value {
-    Value::Array(
-        conversation
-            .messages
-            .iter()
-            .map(|message| {
-                json!({
-                    "role": if message.role == "assistant" { "model" } else { "user" },
-                    "parts":[{"text":message.text}]
-                })
-            })
-            .collect(),
-    )
+fn gemini_contents<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    conversation: &Conversation,
+) -> Result<Value, String> {
+    let library = load_attachment_library(reader, writer, next)?;
+    let mut contents = Vec::new();
+    for message in &conversation.messages {
+        let mut parts = Vec::new();
+        if !message.text.is_empty() {
+            parts.push(json!({"text":message.text}));
+        }
+        for id in &message.attachment_ids {
+            let attachment = library
+                .items
+                .iter()
+                .find(|item| &item.id == id)
+                .ok_or_else(|| format!("saved attachment was not found: {id}"))?;
+            let data = read_attachment_data(reader, writer, next, attachment)?;
+            parts.push(json!({
+                "inlineData":{
+                    "mimeType":attachment.media_type,
+                    "data":data
+                }
+            }));
+        }
+        if parts.is_empty() {
+            parts.push(json!({"text":""}));
+        }
+        contents.push(json!({
+            "role": if message.role == "assistant" { "model" } else { "user" },
+            "parts":parts
+        }));
+    }
+    Ok(Value::Array(contents))
 }
 
-fn stream_gemini<W: Write>(
+fn stream_gemini<R: Read, W: Write>(
+    reader: &mut R,
     writer: &mut W,
+    next: &mut u64,
     api_key: &str,
     model: &str,
     system_prompt: &str,
@@ -1146,7 +1171,7 @@ fn stream_gemini<W: Write>(
     }
     let body = json!({
         "systemInstruction":{"parts":[{"text":system_prompt}]},
-        "contents":gemini_contents(conversation)
+        "contents":gemini_contents(reader, writer, next, conversation)?
     });
     let url = format!(
         "https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse"
