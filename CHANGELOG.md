@@ -18,6 +18,7 @@ All notable changes to RemoteHand Marielle Chat are documented here.
 - Dynamic pending-reply activity indicator that shows when Marielle is using a backend module, with safe host-controlled labels for memory, shell, network, and local-tool activity.
 - Persistent reply timing metadata: muted total response time beside reply actions, plus cumulative per-module elapsed time in module-usage tooltips.
 - Opt-in Debug mode with encrypted per-reply provider/module traces and a clickable Module Trace modal for tool arguments, results, hidden continuations, and per-step timings.
+- Module Trace modal includes a Copy trace action for exporting the complete trace to the clipboard.
 - Persistent module storage under RemoteHand data rather than inside the replaceable Marielle plugin directory.
 - v0.2.0 Module API specification in `docs/V0.2.0-SPEC.md`.
 
