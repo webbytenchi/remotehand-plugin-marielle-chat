@@ -244,6 +244,12 @@ struct AttachmentIdParams {
     id: String,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ClipboardParams {
+    text: String,
+}
+
 fn write_frame<W: Write, T: Serialize>(writer: &mut W, value: &T) -> Result<(), String> {
     let payload = serde_json::to_vec(value).map_err(|error| error.to_string())?;
     if payload.is_empty() || payload.len() > MAX_FRAME_BYTES {
@@ -1303,6 +1309,86 @@ fn dispatch<R: Read, W: Write>(
             save_private_settings(reader, writer, next, &private)?;
             Ok(json!({"settings":settings,"userInstructions":private.user_instructions}))
         }
+        "attachment.list" => {
+            request_vault_access(reader, writer, next)?;
+            let library = load_attachment_library(reader, writer, next)?;
+            Ok(json!({"attachments":library.items}))
+        }
+        "attachment.pick" => {
+            let Some(attachment) = pick_attachment(reader, writer, next)? else {
+                return Ok(json!({"opened":false}));
+            };
+            let attachment = add_library_attachment(reader, writer, next, attachment)?;
+            Ok(json!({"opened":true,"attachment":attachment}))
+        }
+        "attachment.add_path" => {
+            let params: AttachmentPathParams =
+                parse_params(&request.params, "attachment.add_path")?;
+            let attachment = upload_attachment_from_path(
+                reader,
+                writer,
+                next,
+                PathBuf::from(params.path),
+            )?;
+            let attachment = add_library_attachment(reader, writer, next, attachment)?;
+            Ok(json!({"attachment":attachment}))
+        }
+        "attachment.preview" => {
+            request_vault_access(reader, writer, next)?;
+            let params: AttachmentIdParams =
+                parse_params(&request.params, "attachment.preview")?;
+            let library = load_attachment_library(reader, writer, next)?;
+            let attachment = library
+                .items
+                .iter()
+                .find(|item| item.id == params.id)
+                .ok_or_else(|| "saved attachment was not found".to_string())?;
+            if !attachment.media_type.starts_with("image/") || attachment.size > 2 * 1024 * 1024 {
+                return Ok(json!({"preview":null}));
+            }
+            let data = read_attachment_data(reader, writer, next, attachment)?;
+            Ok(json!({
+                "preview":{
+                    "mediaType":attachment.media_type,
+                    "data":data
+                }
+            }))
+        }
+        "attachment.delete" => {
+            request_vault_access(reader, writer, next)?;
+            let params: AttachmentIdParams =
+                parse_params(&request.params, "attachment.delete")?;
+            if attachment_referenced(reader, writer, next, &params.id)? {
+                return Err(
+                    "saved attachment is still referenced by conversation history".to_string(),
+                );
+            }
+            let mut library = load_attachment_library(reader, writer, next)?;
+            let attachment = library
+                .items
+                .iter()
+                .find(|item| item.id == params.id)
+                .cloned()
+                .ok_or_else(|| "saved attachment was not found".to_string())?;
+            delete_attachment_blob(reader, writer, next, &attachment.blob_key)?;
+            library.items.retain(|item| item.id != params.id);
+            save_attachment_library(reader, writer, next, &library)?;
+            Ok(json!({"deleted":true}))
+        }
+        "clipboard.copy" => {
+            let params: ClipboardParams = parse_params(&request.params, "clipboard.copy")?;
+            if params.text.len() > 64 * 1024 {
+                return Err("copy text exceeds 64 KiB".to_string());
+            }
+            call_host(
+                reader,
+                writer,
+                next,
+                "clipboard.write",
+                json!({"text":params.text}),
+            )?;
+            Ok(json!({"copied":true}))
+        }
         "chat.list" => {
             request_vault_access(reader, writer, next)?;
             Ok(json!({"conversations":list_conversations(reader, writer, next)?}))
@@ -1336,12 +1422,19 @@ fn dispatch<R: Read, W: Write>(
             request_vault_access(reader, writer, next)?;
             let params: SendParams = parse_params(&request.params, "chat.send")?;
             let text = params.text.trim();
-            if text.is_empty() {
+            if text.is_empty() && params.attachment_ids.is_empty() {
                 return Err("message is empty".to_string());
             }
             if text.chars().count() > MAX_MESSAGE_CHARS {
                 return Err("message is too long".to_string());
             }
+            let attachments =
+                resolve_attachment_ids(reader, writer, next, &params.attachment_ids)?;
+            let attachment_ids = attachments
+                .iter()
+                .map(|item| item.id.clone())
+                .collect::<Vec<_>>();
+
             let settings = load_settings(reader, writer, next)?;
             if settings.selected_model.is_empty() {
                 return Err("select a Gemini model first".to_string());
@@ -1351,44 +1444,59 @@ fn dispatch<R: Read, W: Write>(
                 .ok_or_else(|| "configure a Gemini API key first".to_string())?;
             let mut conversation =
                 load_conversation(reader, writer, next, &params.conversation_id)?;
+
             let stamp = now_ms();
             if conversation.messages.is_empty() {
-                conversation.title = title_from_message(text);
+                conversation.title = if text.is_empty() {
+                    attachments
+                        .first()
+                        .map(|item| item.name.clone())
+                        .unwrap_or_else(|| "New chat".to_string())
+                } else {
+                    title_from_message(text)
+                };
             }
-            conversation.messages.push(Message {
+
+            let mut pending = conversation.clone();
+            pending.messages.push(Message {
                 role: "user".to_string(),
                 text: text.to_string(),
                 created_at: stamp,
+                attachment_ids,
             });
-            conversation.updated_at = stamp;
-            save_conversation(reader, writer, next, &conversation)?;
+            pending.updated_at = stamp;
+
             emit_event(
                 writer,
                 "marielle.chat.started",
-                json!({"conversationId":conversation.id}),
+                json!({"conversationId":pending.id}),
             )?;
             let answer = stream_gemini(
+                reader,
                 writer,
+                next,
                 &api_key,
                 &settings.selected_model,
                 &effective_system_prompt(&private),
-                &conversation,
+                &pending,
             )?;
+
             let stamp = now_ms();
-            conversation.messages.push(Message {
+            pending.messages.push(Message {
                 role: "assistant".to_string(),
                 text: answer.clone(),
                 created_at: stamp,
+                attachment_ids: Vec::new(),
             });
-            conversation.updated_at = stamp;
-            save_conversation(reader, writer, next, &conversation)?;
+            pending.updated_at = stamp;
+            save_conversation(reader, writer, next, &pending)?;
             emit_event(
                 writer,
                 "marielle.chat.done",
-                json!({"conversationId":conversation.id}),
+                json!({"conversationId":pending.id}),
             )?;
             Ok(json!({
-                "conversation":conversation,
+                "conversation":pending,
                 "assistantText":answer
             }))
         }
@@ -1427,7 +1535,11 @@ fn run() -> Result<(), String> {
         "vault.secrets.write",
         "vault.documents.read",
         "vault.documents.write",
+        "vault.blobs.read",
+        "vault.blobs.write",
         "vault.access.request",
+        "files.open",
+        "clipboard.write",
         "storage.plugin",
     ];
     for permission in REQUIRED {
