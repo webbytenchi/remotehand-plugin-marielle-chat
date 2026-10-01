@@ -6,7 +6,9 @@ Repository: `webbytenchi/remotehand-plugin-marielle-chat`
 
 ## Status
 
-**v0.1.0 is the first Marielle Chat release, built for RemoteHand v1.3.2 or newer on Plugin API v1.**
+**v0.1.0 is the current public release. v0.2.0 is under active development on `emma/marielle-v0.2.0-modules`.**
+
+The v0.2.0 milestone introduces **Marielle Modules**: permission-gated backend modules that can extend the provider workflow without adding module-specific behavior to the public Marielle Chat core.
 
 The first provider is Gemini, but Marielle's identity is deliberately independent from Gemini so additional providers can be added later without redefining Marielle.
 
@@ -118,7 +120,9 @@ dist\SHA256SUMS.txt
 
 ## Development
 
-See [docs/V0.1.0-SPEC.md](docs/V0.1.0-SPEC.md) for the v0.1.0 implementation boundary and privacy/storage model.
+See [docs/V0.1.0-SPEC.md](docs/V0.1.0-SPEC.md) for the released v0.1.0 implementation boundary and privacy/storage model.
+
+See [docs/V0.2.0-SPEC.md](docs/V0.2.0-SPEC.md) for the active Marielle Modules / Module API v1 design.
 
 ## v0.1.0 attachment behavior
 
