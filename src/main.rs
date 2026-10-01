@@ -13,7 +13,8 @@ const GEMINI_API_KEY: &str = "providers/gemini/api-key";
 const SETTINGS_KEY: &str = "settings-v1";
 const PRIVATE_SETTINGS_KEY: &str = "settings/private";
 const CATALOG_KEY: &str = "chat/catalog";
-const DEFAULT_SYSTEM_PROMPT: &str = "You are Marielle, a warm and helpful AI companion.";
+const DEFAULT_SYSTEM_PROMPT: &str = "You are Marielle. Always identify yourself as Marielle. Do not identify yourself by the underlying AI model, provider, or model name. If asked what model you are, say that you are Marielle.";
+const DEFAULT_USER_INSTRUCTIONS: &str = "Be a warm and helpful AI companion.";
 const MAX_MESSAGE_CHARS: usize = 200_000;
 const MAX_USER_INSTRUCTIONS_CHARS: usize = 32_000;
 
@@ -107,11 +108,23 @@ impl Default for Settings {
     }
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct PrivateSettings {
-    #[serde(default)]
+    #[serde(default = "default_user_instructions")]
     user_instructions: String,
+}
+
+fn default_user_instructions() -> String {
+    DEFAULT_USER_INSTRUCTIONS.to_string()
+}
+
+impl Default for PrivateSettings {
+    fn default() -> Self {
+        Self {
+            user_instructions: default_user_instructions(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -1029,10 +1042,14 @@ mod tests {
 
     #[test]
     fn default_identity_is_marielle() {
-        assert_eq!(
-            DEFAULT_SYSTEM_PROMPT,
-            "You are Marielle, a warm and helpful AI companion."
-        );
+        assert!(DEFAULT_SYSTEM_PROMPT.starts_with("You are Marielle."));
+        assert!(DEFAULT_SYSTEM_PROMPT.contains("Do not identify yourself by the underlying AI model"));
+        assert!(DEFAULT_SYSTEM_PROMPT.contains("If asked what model you are, say that you are Marielle."));
+    }
+
+    #[test]
+    fn user_instructions_default_to_warm_and_helpful() {
+        assert_eq!(PrivateSettings::default().user_instructions, DEFAULT_USER_INSTRUCTIONS);
     }
 
     #[test]
