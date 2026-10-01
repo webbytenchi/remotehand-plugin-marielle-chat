@@ -85,6 +85,21 @@ struct ModuleHello {
     module_version: String,
 }
 
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ModuleHostEnvironment {
+    platform: String,
+    os: String,
+    architecture: String,
+    shell: String,
+    working_directory: String,
+    home_directory: String,
+    temp_directory: String,
+    path_separator: String,
+    hostname: String,
+    detected_cli_tools: Vec<String>,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ModuleHostReady<'a> {
@@ -93,6 +108,7 @@ struct ModuleHostReady<'a> {
     module_id: &'a str,
     api_version: u32,
     granted_permissions: &'a [String],
+    environment: &'a ModuleHostEnvironment,
 }
 
 #[derive(Debug, Serialize)]
@@ -485,6 +501,107 @@ fn platform_key() -> Result<&'static str, String> {
     }
 }
 
+fn command_on_path(name: &str) -> Option<String> {
+    let path = env::var_os("PATH")?;
+    let extensions: Vec<String> = if cfg!(windows) {
+        env::var("PATHEXT")
+            .unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_string())
+            .split(';')
+            .filter(|value| !value.trim().is_empty())
+            .map(|value| value.trim().to_ascii_lowercase())
+            .collect()
+    } else {
+        vec![String::new()]
+    };
+
+    for directory in env::split_paths(&path) {
+        if cfg!(windows) {
+            let candidate_path = Path::new(name);
+            if candidate_path.extension().is_some() {
+                let candidate = directory.join(name);
+                if candidate.is_file() {
+                    return candidate
+                        .file_name()
+                        .map(|value| value.to_string_lossy().to_string());
+                }
+            } else {
+                for extension in &extensions {
+                    let candidate = directory.join(format!("{name}{extension}"));
+                    if candidate.is_file() {
+                        return candidate
+                            .file_name()
+                            .map(|value| value.to_string_lossy().to_string());
+                    }
+                }
+            }
+        } else {
+            let candidate = directory.join(name);
+            if candidate.is_file() {
+                return Some(name.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn detect_cli_tools() -> Vec<String> {
+    const CANDIDATES: &[&str] = &[
+        "7z", "cargo", "clang", "cmake", "curl", "docker", "dotnet", "ffmpeg",
+        "ffprobe", "gcc", "git", "go", "java", "javac", "kubectl", "make", "node",
+        "npm", "npx", "perl", "php", "podman", "powershell", "pwsh", "py", "python",
+        "ruby", "rustc", "scp", "sftp", "ssh", "sqlite3", "tar", "terraform", "wget",
+        "winget",
+    ];
+    let mut tools = Vec::new();
+    let mut seen = HashSet::new();
+    for candidate in CANDIDATES {
+        if let Some(found) = command_on_path(candidate) {
+            let key = found.to_ascii_lowercase();
+            if seen.insert(key) {
+                tools.push(found);
+            }
+        }
+    }
+    tools.sort_by_key(|value| value.to_ascii_lowercase());
+    tools.truncate(64);
+    tools
+}
+
+fn host_environment() -> ModuleHostEnvironment {
+    let home_directory = if cfg!(windows) {
+        env::var("USERPROFILE").unwrap_or_default()
+    } else {
+        env::var("HOME").unwrap_or_default()
+    };
+    let hostname = if cfg!(windows) {
+        env::var("COMPUTERNAME").unwrap_or_default()
+    } else {
+        env::var("HOSTNAME").unwrap_or_default()
+    };
+    ModuleHostEnvironment {
+        platform: env::consts::OS.to_string(),
+        os: match env::consts::OS {
+            "windows" => "Windows".to_string(),
+            "linux" => "Linux".to_string(),
+            other => other.to_string(),
+        },
+        architecture: env::consts::ARCH.to_string(),
+        shell: if cfg!(windows) {
+            "powershell.exe".to_string()
+        } else {
+            "/bin/sh".to_string()
+        },
+        working_directory: env::current_dir()
+            .map(|path| path.to_string_lossy().to_string())
+            .unwrap_or_default(),
+        home_directory,
+        temp_directory: env::temp_dir().to_string_lossy().to_string(),
+        path_separator: std::path::MAIN_SEPARATOR.to_string(),
+        hostname,
+        detected_cli_tools: detect_cli_tools(),
+    }
+}
+
 fn entrypoint_path(module: &InstalledModule) -> Result<PathBuf, String> {
     let key = platform_key()?;
     let relative = module
@@ -566,6 +683,7 @@ pub fn call_module(
     let module_id = module.manifest.id.clone();
     let module_version = module.manifest.version.clone();
     let permissions = module.manifest.permissions.clone();
+    let environment = host_environment();
     let method_owned = method.to_string();
 
     let (sender, receiver) = mpsc::channel();
@@ -589,6 +707,7 @@ pub fn call_module(
                     module_id: &module_id,
                     api_version: MODULE_API_VERSION,
                     granted_permissions: &permissions,
+                    environment: &environment,
                 },
             )?;
             write_frame(
@@ -708,5 +827,26 @@ mod tests {
         let mut value = manifest();
         value.min_marielle_version = "9.0.0".to_string();
         assert!(validate_manifest(&value).is_err());
+    }
+
+    #[test]
+    fn host_environment_reports_safe_runtime_context() {
+        let environment = host_environment();
+        assert_eq!(environment.platform, env::consts::OS);
+        assert_eq!(environment.architecture, env::consts::ARCH);
+        assert!(!environment.shell.is_empty());
+        assert!(!environment.temp_directory.is_empty());
+        assert!(!environment.path_separator.is_empty());
+        assert!(environment.detected_cli_tools.len() <= 64);
+    }
+
+    #[test]
+    fn detected_cli_tools_are_sorted_and_unique() {
+        let tools = detect_cli_tools();
+        let mut sorted = tools.clone();
+        sorted.sort_by_key(|value| value.to_ascii_lowercase());
+        assert_eq!(tools, sorted);
+        let unique: HashSet<_> = tools.iter().map(|value| value.to_ascii_lowercase()).collect();
+        assert_eq!(unique.len(), tools.len());
     }
 }
