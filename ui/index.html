@@ -402,7 +402,7 @@ function renderModules(){
     const card=document.createElement("div");card.className="module-card";
     const head=document.createElement("div");head.className="module-card-head";
     const titleWrap=document.createElement("div");const title=document.createElement("div");title.className="module-card-title";title.textContent=item.name||item.id;
-    const meta=document.createElement("div");meta.className="module-card-meta";meta.textContent=(item.id||"")+" · v"+(item.version||"?")+" · Module API "+(item.apiVersion||"?");titleWrap.append(title,meta);
+    const meta=document.createElement("div");meta.className="module-card-meta";meta.textContent=(item.id||"")+" · v"+(item.version||"?")+" · Module API "+(item.apiVersion||"?")+(item.minMarielleVersion?" · Marielle ≥ "+item.minMarielleVersion:"");titleWrap.append(title,meta);
     const badge=document.createElement("div");badge.className="module-card-meta";badge.textContent=item.enabled?"Enabled":"Disabled";head.append(titleWrap,badge);
     const desc=document.createElement("div");desc.className="module-card-meta";desc.textContent=item.description||"";
     const permissions=document.createElement("div");permissions.className="module-permissions";permissions.textContent="Permissions: "+((item.permissions&&item.permissions.length)?item.permissions.join(", "):"none");
