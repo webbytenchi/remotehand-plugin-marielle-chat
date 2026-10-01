@@ -31,6 +31,9 @@ The first provider is Gemini, but Marielle's identity is deliberately independen
 - unified side-by-side attachment tiles in user messages: image thumbnails for images, file/extension icons for non-images
 - larger image preview on click
 - collapsible conversation sidebar with the preference stored in plugin settings
+- Gemini Flash-Lite Latest preferred as the default discovered model when available; saved user selection still wins
+- transcript text selection enabled for normal multi-message copy workflows
+- chat typography inherits RemoteHand's configured Interface font and size; code remains monospace
 - RemoteHand theme integration
 - Vault lock redaction
 
