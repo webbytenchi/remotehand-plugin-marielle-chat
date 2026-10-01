@@ -38,7 +38,7 @@ button:hover:not(:disabled){background:var(--remotehand-button-hover,#2a3542)}bu
 .composer-shell{padding:10px max(16px,calc((100% - 900px)/2)) 14px;background:linear-gradient(transparent,var(--remotehand-background,#0f141a) 26%)}.attachment-tray{padding:0 2px 7px}.pending-attachment-card{position:relative;width:116px;height:108px;border:1px solid var(--remotehand-border,#34404d);border-radius:8px;background:var(--remotehand-surface-raised,#171f28);overflow:hidden}.pending-attachment-visual{height:78px;display:grid;place-items:center;background:var(--remotehand-background,#0f141a);color:var(--remotehand-muted-text,#9aa8b8);overflow:hidden}.pending-attachment-visual img{width:100%;height:100%;object-fit:cover}.pending-attachment-name{height:30px;padding:6px 7px;font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pending-attachment-remove{position:absolute;right:4px;top:4px;width:22px;height:22px;padding:0;border-radius:50%;display:grid;place-items:center;background:var(--remotehand-surface,#121820);border-color:var(--remotehand-border,#485665);z-index:2}.composer{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:end;gap:8px;padding:8px;border:1px solid var(--remotehand-border,#35404c);border-radius:12px;background:var(--remotehand-surface-raised,#171f28);box-shadow:0 8px 28px rgba(0,0,0,.16)}
 .composer textarea{resize:none;min-height:42px;max-height:180px;border:0;outline:0;background:transparent;padding:10px 9px}.send,.attach-button{width:40px;height:40px;padding:0;border-radius:9px}.send{background:var(--remotehand-accent-surface,#234266);border-color:var(--remotehand-accent-border,#5a84b3);font-size:18px}.attach-button{font-size:18px}
 .attach-wrap{position:relative}.attach-menu{position:absolute;left:0;bottom:48px;width:205px;padding:5px;border:1px solid var(--remotehand-border,#35404c);border-radius:9px;background:var(--remotehand-surface,#121820);box-shadow:0 10px 28px rgba(0,0,0,.35);z-index:25}.attach-menu button{display:block;width:100%;text-align:left;border-color:transparent;background:transparent;padding:8px}
-.status{font-size:11px;color:var(--remotehand-muted-text,#8795a4);padding:5px 4px 0;min-height:19px}
+.status{font-size:11px;color:var(--remotehand-muted-text,#8795a4);padding:5px 4px 0;min-height:19px}.context-usage{padding:3px 4px 0}.context-usage-head{display:flex;justify-content:space-between;gap:12px;font-size:10px;color:var(--remotehand-muted-text,#8795a4);white-space:nowrap}.context-usage-track{height:3px;margin-top:4px;border-radius:999px;overflow:hidden;background:var(--remotehand-border,#35404c)}.context-usage-fill{height:100%;width:0;border-radius:inherit;background:var(--remotehand-accent,#79a9e8);transition:width .25s ease}.context-usage.warning .context-usage-fill{background:var(--remotehand-warning,#d7a84a)}.context-usage.critical .context-usage-fill{background:var(--remotehand-danger-text,#ff9d9d)}
 .locked{position:absolute;inset:0;background:var(--remotehand-background,#0f141a);display:grid;place-items:center;z-index:30}.lock-card{text-align:center;max-width:420px;padding:28px}.lock-card h2{margin:0 0 8px}.first-run{position:absolute;inset:0;background:var(--remotehand-background,#0f141a);display:grid;place-items:center;z-index:35;padding:24px}.first-run-card{width:min(520px,100%);padding:28px;background:var(--remotehand-surface,#121820);border:1px solid var(--remotehand-border,#35404c);border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.35)}.first-run-card .brand-mark{margin:0 auto 14px}.first-run-card h2{text-align:center;margin:0 0 8px}.first-run-card>p{text-align:center;margin:0 0 22px;color:var(--remotehand-muted-text,#9aa8b8)}.first-run-actions{display:flex;justify-content:flex-end;margin-top:16px}.first-run-note{margin-top:10px;font-size:11px;color:var(--remotehand-muted-text,#9aa8b8)}
 .primary{background:var(--remotehand-accent-surface,#234266);border-color:var(--remotehand-accent-border,#5a84b3)}
 .danger{color:var(--remotehand-danger-text,#ff9d9d);border-color:var(--remotehand-danger-border,#7a3e3e);background:var(--remotehand-danger-surface,#331d1d)}
@@ -79,6 +79,10 @@ button:hover:not(:disabled){background:var(--remotehand-button-hover,#2a3542)}bu
       <button id="sendButton" class="send" title="Send" aria-label="Send">↑</button>
     </div>
     <div id="status" class="status"></div>
+    <div id="contextUsage" class="context-usage" title="Gemini input context usage">
+      <div class="context-usage-head"><span>Context</span><span id="contextUsageText">—</span></div>
+      <div class="context-usage-track" aria-hidden="true"><div id="contextUsageFill" class="context-usage-fill"></div></div>
+    </div>
   </div>
 </main>
 </div>
@@ -137,8 +141,8 @@ button:hover:not(:disabled){background:var(--remotehand-button-hover,#2a3542)}bu
 
 <script>
 const $=id=>document.getElementById(id);
-const chatList=$("chatList"),messages=$("messages"),composer=$("composer"),sendButton=$("sendButton"),statusEl=$("status"),locked=$("locked"),lockStatus=$("lockStatus"),modelSelect=$("modelSelect"),settingsModal=$("settingsModal"),settingsModel=$("settingsModel"),readAloudVoice=$("readAloudVoice"),voiceStatus=$("voiceStatus"),instructions=$("instructions"),attachmentTray=$("attachmentTray"),attachMenu=$("attachMenu"),attachmentsModal=$("attachmentsModal"),libraryGrid=$("libraryGrid"),libraryStatus=$("libraryStatus"),attachmentSearch=$("attachmentSearch"),previewModal=$("previewModal"),previewBody=$("previewBody"),previewName=$("previewName"),sidebarToggle=$("sidebarToggle"),firstRun=$("firstRun"),firstRunApiKey=$("firstRunApiKey"),firstRunStatus=$("firstRunStatus"),firstRunSave=$("firstRunSave");
-let state={bootstrapped:false,apiKeyConfigured:false,settings:{selectedModel:"",sidebarCollapsed:false,readAloudVoice:""},userInstructions:"",conversations:[],current:null,models:[],attachments:[],pendingAttachmentIds:[],sending:false};
+const chatList=$("chatList"),messages=$("messages"),composer=$("composer"),sendButton=$("sendButton"),statusEl=$("status"),locked=$("locked"),lockStatus=$("lockStatus"),modelSelect=$("modelSelect"),settingsModal=$("settingsModal"),settingsModel=$("settingsModel"),readAloudVoice=$("readAloudVoice"),voiceStatus=$("voiceStatus"),instructions=$("instructions"),attachmentTray=$("attachmentTray"),attachMenu=$("attachMenu"),attachmentsModal=$("attachmentsModal"),libraryGrid=$("libraryGrid"),libraryStatus=$("libraryStatus"),attachmentSearch=$("attachmentSearch"),previewModal=$("previewModal"),previewBody=$("previewBody"),previewName=$("previewName"),sidebarToggle=$("sidebarToggle"),firstRun=$("firstRun"),firstRunApiKey=$("firstRunApiKey"),firstRunStatus=$("firstRunStatus"),firstRunSave=$("firstRunSave"),contextUsage=$("contextUsage"),contextUsageText=$("contextUsageText"),contextUsageFill=$("contextUsageFill");
+let state={bootstrapped:false,apiKeyConfigured:false,settings:{selectedModel:"",sidebarCollapsed:false,readAloudVoice:""},userInstructions:"",conversations:[],current:null,models:[],attachments:[],pendingAttachmentIds:[],sending:false,context:{inputTokens:0,loading:false}};
 let streamNode=null,streamText="",librarySelection=new Set(),speakingButton=null,previewCache=new Map();
 
 function escapeHtml(value){return String(value).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
@@ -159,6 +163,35 @@ function markdown(source){
 }
 function setStatus(text){statusEl.textContent=text||""}
 function request(method,params={}){return window.remotehand.request(method,params)}
+function formatTokens(value){const n=Math.max(0,Number(value)||0);return Math.round(n).toLocaleString()}
+function selectedModelInfo(){return state.models.find(model=>model.id===state.settings.selectedModel)||null}
+function renderContextUsage(){
+  const model=selectedModelInfo(),limit=Number(model&&model.inputTokenLimit)||0,tokens=Math.max(0,Number(state.context.inputTokens)||0);
+  contextUsage.classList.remove("warning","critical");
+  if(!state.apiKeyConfigured||!state.settings.selectedModel){contextUsageText.textContent="—";contextUsageFill.style.width="0%";contextUsage.title="Select a Gemini model to view context usage.";return}
+  if(!limit){contextUsageText.textContent=state.context.loading?"Counting…":(tokens?formatTokens(tokens)+" tokens":"Limit unavailable");contextUsageFill.style.width="0%";contextUsage.title="This model did not report an input token limit.";return}
+  const percent=Math.min(100,(tokens/limit)*100);
+  contextUsageText.textContent=state.context.loading?"Counting…":formatTokens(tokens)+" / "+formatTokens(limit)+" · "+percent.toFixed(1)+"%";
+  contextUsageFill.style.width=percent+"%";
+  if(percent>=85)contextUsage.classList.add("critical");else if(percent>=70)contextUsage.classList.add("warning");
+  contextUsage.title="Gemini input context: "+formatTokens(tokens)+" of "+formatTokens(limit)+" tokens ("+percent.toFixed(1)+"%).";
+}
+async function refreshContextUsage(){
+  const conversation=state.current,model=selectedModelInfo();
+  if(!state.apiKeyConfigured||!conversation||!state.settings.selectedModel){state.context.inputTokens=0;state.context.loading=false;renderContextUsage();return}
+  if(!conversation.messages||!conversation.messages.length){state.context.inputTokens=0;state.context.loading=false;renderContextUsage();return}
+  state.context.loading=true;renderContextUsage();
+  const conversationId=conversation.id,modelId=state.settings.selectedModel;
+  try{
+    const result=await request("chat.context_usage",{conversationId});
+    if(!state.current||state.current.id!==conversationId||state.settings.selectedModel!==modelId)return;
+    state.context.inputTokens=Number(result.inputTokens)||0;
+  }catch(ignore){
+    if(state.current&&state.current.id===conversationId&&state.settings.selectedModel===modelId)state.context.inputTokens=0;
+  }finally{
+    if(state.current&&state.current.id===conversationId&&state.settings.selectedModel===modelId){state.context.loading=false;renderContextUsage()}
+  }
+}
 function scrollBottom(){messages.scrollTop=messages.scrollHeight}
 function resizeComposer(){composer.style.height="auto";composer.style.height=Math.min(180,composer.scrollHeight)+"px"}
 function formatBytes(value){const n=Number(value)||0;if(n<1024)return n+" B";if(n<1024*1024)return (n/1024).toFixed(n<10*1024?1:0)+" KiB";return (n/1024/1024).toFixed(n<10*1024*1024?1:0)+" MiB"}
@@ -230,6 +263,7 @@ function chooseModel(models,current){if(current&&models.some(m=>m.id===current))
 function populateModels(){
   const current=state.settings.selectedModel||"";
   for(const select of [modelSelect,settingsModel]){select.innerHTML="";if(!state.models.length){const o=document.createElement("option");o.value="";o.textContent=state.apiKeyConfigured?"No compatible models found":"Configure Gemini";select.appendChild(o);select.disabled=true;continue}for(const model of state.models){const o=document.createElement("option");o.value=model.id;o.textContent=model.displayName||model.id;select.appendChild(o)}select.disabled=false;select.value=chooseModel(state.models,current)}
+  renderContextUsage();
 }
 async function refreshModels(options={}){
   const saveDefault=!!options.saveDefault;if(!state.apiKeyConfigured){state.models=[];populateModels();return{ok:false,error:"Configure a Gemini API key first."}}
@@ -268,9 +302,9 @@ async function completeFirstRun(){
 }
 async function refreshConversationList(){const result=await request("chat.list");state.conversations=result.conversations||[];renderList()}
 async function refreshAttachmentLibrary(){const result=await request("attachment.list");state.attachments=result.attachments||[];renderPendingAttachments()}
-async function newConversation(){if(state.sending)return;try{const result=await request("chat.create");state.current=result.conversation;state.pendingAttachmentIds=[];renderPendingAttachments();await refreshConversationList();renderMessages();renderHeader();renderList();composer.focus()}catch(error){setStatus(String(error))}}
-async function loadConversation(id){if(state.sending)return;setStatus("Loading conversation…");try{const result=await request("chat.load",{conversationId:id});state.current=result.conversation;state.pendingAttachmentIds=[];renderPendingAttachments();renderMessages();renderHeader();renderList();setStatus("")}catch(error){setStatus(String(error))}}
-async function ensureConversation(){if(state.current)return state.current;const result=await request("chat.create");state.current=result.conversation;await refreshConversationList();renderMessages();renderHeader();renderList();return state.current}
+async function newConversation(){if(state.sending)return;try{const result=await request("chat.create");state.current=result.conversation;state.context.inputTokens=0;state.pendingAttachmentIds=[];renderPendingAttachments();await refreshConversationList();renderMessages();renderHeader();renderList();renderContextUsage();composer.focus()}catch(error){setStatus(String(error))}}
+async function loadConversation(id){if(state.sending)return;setStatus("Loading conversation…");try{const result=await request("chat.load",{conversationId:id});state.current=result.conversation;state.context.inputTokens=0;state.pendingAttachmentIds=[];renderPendingAttachments();renderMessages();renderHeader();renderList();setStatus("");await refreshContextUsage()}catch(error){setStatus(String(error))}}
+async function ensureConversation(){if(state.current)return state.current;const result=await request("chat.create");state.current=result.conversation;state.context.inputTokens=0;await refreshConversationList();renderMessages();renderHeader();renderList();renderContextUsage();return state.current}
 function renderPendingAttachments(){
   attachmentTray.innerHTML="";const ids=state.pendingAttachmentIds.filter(id=>attachmentById(id));state.pendingAttachmentIds=ids;attachmentTray.hidden=!ids.length;
   for(const id of ids){
@@ -343,7 +377,7 @@ async function send(){
     addMessage("user",text,draftIds,false,true);streamText="";addMessage("assistant","",[],true,true);
     composer.value="";state.pendingAttachmentIds=[];renderPendingAttachments();resizeComposer();setStatus("");
     const result=await sendPromise;
-    state.current=result.conversation;renderMessages();renderHeader();await refreshConversationList();setStatus("");
+    state.current=result.conversation;renderMessages();renderHeader();await refreshConversationList();setStatus("");await refreshContextUsage();
   }catch(error){
     const errorMessage=String(error);
     if(streamNode){streamNode.classList.remove("streaming-caret");if(!streamText)streamNode.textContent=""}
@@ -355,14 +389,14 @@ async function saveSettings(){const result=await request("settings.set",{selecte
 function openSettings(){instructions.value=state.userInstructions||"";settingsModel.value=state.settings.selectedModel||chooseModel(state.models,"");populateVoiceSelect();readAloudVoice.value=state.settings.readAloudVoice||"";$("apiKey").value="";$("keyStatus").textContent=state.apiKeyConfigured?"Gemini API key is stored in Vault.":"No Gemini API key is configured.";$("deleteKey").disabled=!state.apiKeyConfigured;settingsModal.hidden=false}
 function closeSettings(){settingsModal.hidden=true}
 async function saveKey(){const value=$("apiKey").value.trim();if(!value){$("keyStatus").textContent="Paste a Gemini API key first.";return}$("saveKey").disabled=true;$("keyStatus").textContent="Saving key to Vault…";try{await request("gemini.key.set",{apiKey:value});$("apiKey").value="";state.apiKeyConfigured=true;$("deleteKey").disabled=false;$("keyStatus").textContent="Gemini API key is stored in Vault.";await refreshModels({saveDefault:true})}catch(error){$("keyStatus").textContent=String(error)}finally{$("saveKey").disabled=false}}
-async function deleteKey(){if(!state.apiKeyConfigured)return;$("deleteKey").disabled=true;try{await request("gemini.key.delete");state.apiKeyConfigured=false;state.models=[];populateModels();$("keyStatus").textContent="Gemini API key removed from Vault."}catch(error){$("keyStatus").textContent=String(error);$("deleteKey").disabled=false}}
-async function commitSettings(){state.userInstructions=instructions.value;state.settings.selectedModel=settingsModel.value||"";state.settings.readAloudVoice=readAloudVoice.value||"";stopSpeaking();$("settingsSave").disabled=true;try{await saveSettings();modelSelect.value=state.settings.selectedModel;closeSettings();setStatus("Settings saved.");setTimeout(()=>setStatus(""),1400)}catch(error){$("keyStatus").textContent=String(error)}finally{$("settingsSave").disabled=false}}
+async function deleteKey(){if(!state.apiKeyConfigured)return;$("deleteKey").disabled=true;try{await request("gemini.key.delete");state.apiKeyConfigured=false;state.models=[];state.context.inputTokens=0;populateModels();$("keyStatus").textContent="Gemini API key removed from Vault.";renderContextUsage()}catch(error){$("keyStatus").textContent=String(error);$("deleteKey").disabled=false}}
+async function commitSettings(){state.userInstructions=instructions.value;state.settings.selectedModel=settingsModel.value||"";state.settings.readAloudVoice=readAloudVoice.value||"";stopSpeaking();$("settingsSave").disabled=true;try{await saveSettings();modelSelect.value=state.settings.selectedModel;closeSettings();setStatus("Settings saved.");await refreshContextUsage();setTimeout(()=>setStatus(""),1400)}catch(error){$("keyStatus").textContent=String(error)}finally{$("settingsSave").disabled=false}}
 
 window.remotehand.onEvent("marielle.chat.delta",payload=>{if(!state.sending||!state.current||!payload||payload.conversationId!==state.current.id||!streamNode)return;streamText+=payload.text||"";streamNode.classList.remove("thinking-state");streamNode.innerHTML=markdown(streamText);enhanceCodeCopy(streamNode);scrollBottom()});
 window.remotehand.onEvent("marielle.chat.done",payload=>{if(state.current&&payload&&payload.conversationId===state.current.id&&streamNode)streamNode.classList.remove("streaming-caret")});
 window.remotehand.onEvent("marielle.chat.error",payload=>{if(state.sending)setStatus(payload&&payload.message?payload.message:"Marielle request failed.")});
 window.remotehand.onEvent("files.drop",async payload=>{if(state.sending||!payload||!Array.isArray(payload.paths))return;attachMenu.hidden=true;for(const path of payload.paths){if(state.pendingAttachmentIds.length>=5)break;try{setStatus("Adding dropped attachment…");await addDroppedPath(path)}catch(error){setStatus(String(error));return}}setStatus("")});
-window.remotehand.onEvent("vault.status",payload=>{if(payload&&payload.unlocked===false){stopSpeaking();previewCache.clear();closeImagePreview();state.bootstrapped=false;state.current=null;state.conversations=[];state.models=[];state.attachments=[];state.pendingAttachmentIds=[];state.apiKeyConfigured=false;messages.innerHTML="";chatList.innerHTML="";composer.value="";renderPendingAttachments();settingsModal.hidden=true;attachmentsModal.hidden=true;firstRun.hidden=true;locked.hidden=false;lockStatus.textContent="Vault locked. Open it again to continue."}});
+window.remotehand.onEvent("vault.status",payload=>{if(payload&&payload.unlocked===false){stopSpeaking();previewCache.clear();closeImagePreview();state.bootstrapped=false;state.current=null;state.conversations=[];state.models=[];state.attachments=[];state.pendingAttachmentIds=[];state.apiKeyConfigured=false;state.context={inputTokens:0,loading:false};renderContextUsage();messages.innerHTML="";chatList.innerHTML="";composer.value="";renderPendingAttachments();settingsModal.hidden=true;attachmentsModal.hidden=true;firstRun.hidden=true;locked.hidden=false;lockStatus.textContent="Vault locked. Open it again to continue."}});
 
 if("speechSynthesis" in window){window.speechSynthesis.onvoiceschanged=populateVoiceSelect}sidebarToggle.onclick=toggleSidebar;sidebarToggle.innerHTML=ICONS.sidebar;$("unlockButton").onclick=bootstrap;firstRunSave.onclick=completeFirstRun;firstRunApiKey.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();completeFirstRun()}});$("firstRunGetKey").onclick=async event=>{event.preventDefault();try{firstRunStatus.textContent="Opening Google AI Studio…";await request("help.open_gemini_key");firstRunStatus.textContent=""}catch(error){firstRunStatus.textContent=String(error)}};
 $("newChat").onclick=newConversation;
@@ -383,7 +417,7 @@ attachmentSearch.oninput=()=>{renderLibrary();loadLibraryPreviews()};
 settingsModal.addEventListener("mousedown",event=>{if(event.target===settingsModal)closeSettings()});
 attachmentsModal.addEventListener("mousedown",event=>{if(event.target===attachmentsModal)closeAttachmentLibrary()});previewModal.addEventListener("mousedown",event=>{if(event.target===previewModal)closeImagePreview()});
 document.addEventListener("click",event=>{if(!event.target.closest(".attach-wrap"))attachMenu.hidden=true});
-readAloudVoice.onchange=()=>{const voices=availableVoices(),voice=voices.find(item=>item.name===readAloudVoice.value)||preferredVoice(voices);voiceStatus.textContent=voice?"Current voice: "+voice.name+(voice.lang?" ("+voice.lang+")":""):"System default voice"};modelSelect.onchange=async()=>{state.settings.selectedModel=modelSelect.value;settingsModel.value=modelSelect.value;try{await saveSettings();setStatus("Model saved.");setTimeout(()=>setStatus(""),1000)}catch(error){setStatus(String(error))}};
+readAloudVoice.onchange=()=>{const voices=availableVoices(),voice=voices.find(item=>item.name===readAloudVoice.value)||preferredVoice(voices);voiceStatus.textContent=voice?"Current voice: "+voice.name+(voice.lang?" ("+voice.lang+")":""):"System default voice"};modelSelect.onchange=async()=>{state.settings.selectedModel=modelSelect.value;settingsModel.value=modelSelect.value;state.context.inputTokens=0;renderContextUsage();try{await saveSettings();setStatus("Model saved.");await refreshContextUsage();setTimeout(()=>setStatus(""),1000)}catch(error){setStatus(String(error))}};
 composer.addEventListener("input",resizeComposer);
 composer.addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.shiftKey){event.preventDefault();send()}});
 sendButton.onclick=send;
