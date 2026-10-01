@@ -2095,16 +2095,17 @@ fn dispatch<R: Read, W: Write>(
             settings.enabled_ids.sort();
             settings.enabled_ids.dedup();
             save_module_settings(reader, writer, next, &settings)?;
-            Ok(json!({"modules":module_infos(reader, writer, next)?}))
+            Ok(json!({"id":params.id,"enabled":params.enabled}))
         }
         "module.uninstall" => {
             let params: ModuleIdParams =
                 parse_params(&request.params, "module.uninstall")?;
-            let mut settings = load_module_settings(reader, writer, next)?;
-            settings.enabled_ids.retain(|id| id != &params.id);
-            save_module_settings(reader, writer, next, &settings)?;
+            let settings = load_module_settings(reader, writer, next)?;
+            if settings.enabled_ids.iter().any(|id| id == &params.id) {
+                return Err("disable the module before removing it".to_string());
+            }
             modules::uninstall_module(&params.id)?;
-            Ok(json!({"modules":module_infos(reader, writer, next)?}))
+            Ok(json!({"removed":true,"id":params.id}))
         }
         "attachment.list" => {
             request_vault_access(reader, writer, next)?;
