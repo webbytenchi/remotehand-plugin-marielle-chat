@@ -250,6 +250,13 @@ struct AttachmentPathParams {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct AttachmentPickParams {
+    #[serde(default)]
+    max_count: usize,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct AttachmentIdParams {
     id: String,
 }
@@ -649,32 +656,115 @@ fn upload_attachment_from_path<R: Read, W: Write>(
     })
 }
 
-fn pick_attachment<R: Read, W: Write>(
+fn pick_attachments<R: Read, W: Write>(
     reader: &mut R,
     writer: &mut W,
     next: &mut u64,
-) -> Result<Option<Attachment>, String> {
-    let opened = call_host(
-        reader,
-        writer,
-        next,
-        "file.open",
-        json!({
-            "filters":[
-                {"name":"Images and PDF","extensions":["png","jpg","jpeg","webp","pdf"]},
-                {"name":"Text and code","extensions":["txt","md","json","csv","html","css","xml","rtf","js","ts","tsx","jsx","py","rs","java","c","cpp","h","hpp","cs","go","rb","php","sh","ps1","toml","yaml","yml","sql"]},
-                {"name":"All files","extensions":["*"]}
-            ]
-        }),
-    )?;
+    max_count: usize,
+) -> Result<Vec<Attachment>, String> {
+    let max_count = max_count.clamp(1, MAX_ATTACHMENTS_PER_MESSAGE);
+    let multi_params = json!({
+        "multiple":true,
+        "filters":[
+            {"name":"Images and PDF","extensions":["png","jpg","jpeg","webp","pdf"]},
+            {"name":"Text and code","extensions":["txt","md","json","csv","html","css","xml","rtf","js","ts","tsx","jsx","py","rs","java","c","cpp","h","hpp","cs","go","rb","php","sh","ps1","toml","yaml","yml","sql"]},
+            {"name":"All files","extensions":["*"]}
+        ]
+    });
+    let opened = match call_host(reader, writer, next, "file.open", multi_params) {
+        Ok(value) => value,
+        Err(error) if error.contains("unknown field") && error.contains("multiple") => {
+            call_host(
+                reader,
+                writer,
+                next,
+                "file.open",
+                json!({
+                    "filters":[
+                        {"name":"Images and PDF","extensions":["png","jpg","jpeg","webp","pdf"]},
+                        {"name":"Text and code","extensions":["txt","md","json","csv","html","css","xml","rtf","js","ts","tsx","jsx","py","rs","java","c","cpp","h","hpp","cs","go","rb","php","sh","ps1","toml","yaml","yml","sql"]},
+                        {"name":"All files","extensions":["*"]}
+                    ]
+                }),
+            )?
+        }
+        Err(error) => return Err(error),
+    };
     if opened.get("opened") == Some(&Value::Bool(false)) {
-        return Ok(None);
+        return Ok(Vec::new());
     }
-    let path = opened
-        .get("path")
-        .and_then(Value::as_str)
-        .ok_or_else(|| "host file.open did not return a path".to_string())?;
-    upload_attachment_from_path(reader, writer, next, PathBuf::from(path)).map(Some)
+
+    let paths: Vec<PathBuf> = if let Some(values) = opened.get("paths").and_then(Value::as_array) {
+        values
+            .iter()
+            .map(|value| {
+                value
+                    .as_str()
+                    .map(PathBuf::from)
+                    .ok_or_else(|| "host file.open returned an invalid path".to_string())
+            })
+            .collect::<Result<Vec<_>, _>>()?
+    } else if let Some(path) = opened.get("path").and_then(Value::as_str) {
+        vec![PathBuf::from(path)]
+    } else {
+        return Err("host file.open did not return selected paths".to_string());
+    };
+
+    if paths.is_empty() {
+        return Ok(Vec::new());
+    }
+    if paths.len() > max_count {
+        return Err(format!("select up to {max_count} attachment(s) at a time"));
+    }
+
+    // Preflight every selected path before uploading any blob so ordinary
+    // validation errors do not leave a partial multi-file selection behind.
+    for path in &paths {
+        let metadata = fs::symlink_metadata(path)
+            .map_err(|error| format!("cannot inspect attachment: {error}"))?;
+        if !metadata.file_type().is_file() || metadata.file_type().is_symlink() {
+            return Err("attachment must be a regular file".to_string());
+        }
+        if metadata.len() == 0 {
+            return Err("attachment is empty".to_string());
+        }
+        if metadata.len() > MAX_ATTACHMENT_BYTES {
+            return Err(format!(
+                "attachment exceeds the current {} MiB Marielle limit",
+                MAX_ATTACHMENT_BYTES / 1024 / 1024
+            ));
+        }
+        let name = path
+            .file_name()
+            .and_then(|value| value.to_str())
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| "attachment filename is invalid".to_string())?;
+        if name.len() > 255 {
+            return Err("attachment filename is invalid".to_string());
+        }
+        attachment_mime_type(path)?;
+    }
+
+    let mut attachments = Vec::with_capacity(paths.len());
+    for path in paths {
+        match upload_attachment_from_path(reader, writer, next, path) {
+            Ok(attachment) => attachments.push(attachment),
+            Err(error) => {
+                for uploaded in &attachments {
+                    let _ = delete_attachment_blob(reader, writer, next, &uploaded.blob_key);
+                }
+                return Err(error);
+            }
+        }
+    }
+
+    if let Err(error) = add_library_attachments(reader, writer, next, &attachments) {
+        for uploaded in &attachments {
+            let _ = delete_attachment_blob(reader, writer, next, &uploaded.blob_key);
+        }
+        return Err(error);
+    }
+    Ok(attachments)
 }
 
 fn delete_attachment_blob<R: Read, W: Write>(
@@ -788,6 +878,23 @@ fn add_library_attachment<R: Read, W: Write>(
         return Err(error);
     }
     Ok(attachment)
+}
+
+fn add_library_attachments<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    attachments: &[Attachment],
+) -> Result<(), String> {
+    for attachment in attachments {
+        validate_attachment(attachment)?;
+    }
+    let mut library = load_attachment_library(reader, writer, next)?;
+    for attachment in attachments.iter().rev() {
+        library.items.retain(|item| item.id != attachment.id);
+        library.items.insert(0, attachment.clone());
+    }
+    save_attachment_library(reader, writer, next, &library)
 }
 
 fn resolve_attachment_ids<R: Read, W: Write>(
@@ -1338,11 +1445,18 @@ fn dispatch<R: Read, W: Write>(
             Ok(json!({"attachments":library.items}))
         }
         "attachment.pick" => {
-            let Some(attachment) = pick_attachment(reader, writer, next)? else {
-                return Ok(json!({"opened":false}));
+            let params: AttachmentPickParams =
+                parse_params(&request.params, "attachment.pick")?;
+            let max_count = if params.max_count == 0 {
+                MAX_ATTACHMENTS_PER_MESSAGE
+            } else {
+                params.max_count.min(MAX_ATTACHMENTS_PER_MESSAGE)
             };
-            let attachment = add_library_attachment(reader, writer, next, attachment)?;
-            Ok(json!({"opened":true,"attachment":attachment}))
+            let attachments = pick_attachments(reader, writer, next, max_count)?;
+            if attachments.is_empty() {
+                return Ok(json!({"opened":false}));
+            }
+            Ok(json!({"opened":true,"attachments":attachments}))
         }
         "attachment.add_path" => {
             let params: AttachmentPathParams =
@@ -1707,6 +1821,17 @@ mod tests {
     fn builds_titles_from_first_message() {
         assert_eq!(title_from_message("  hello   world  "), "hello world");
         assert_eq!(title_from_message("   "), "New chat");
+    }
+
+    #[test]
+    fn attachment_pick_defaults_and_caps_are_valid() {
+        let default_params: AttachmentPickParams =
+            serde_json::from_value(json!({})).unwrap();
+        assert_eq!(default_params.max_count, 0);
+        let requested: AttachmentPickParams =
+            serde_json::from_value(json!({"maxCount": 3})).unwrap();
+        assert_eq!(requested.max_count, 3);
+        assert_eq!(requested.max_count.min(MAX_ATTACHMENTS_PER_MESSAGE), 3);
     }
 
     #[test]
