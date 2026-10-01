@@ -442,6 +442,288 @@ fn delete_document<R: Read, W: Write>(
     Ok(result.get("deleted").and_then(Value::as_bool).unwrap_or(false))
 }
 
+
+fn attachment_mime_type(path: &Path) -> Result<&'static str, String> {
+    let extension = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let mime = match extension.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "pdf" => "application/pdf",
+        "json" => "application/json",
+        "html" | "htm" => "text/html",
+        "css" => "text/css",
+        "csv" => "text/csv",
+        "xml" => "text/xml",
+        "rtf" => "text/rtf",
+        "js" | "mjs" | "cjs" => "text/javascript",
+        "txt" | "md" | "markdown" | "rs" | "py" | "ts" | "tsx" | "jsx" | "java"
+        | "c" | "h" | "cpp" | "hpp" | "cs" | "go" | "rb" | "php" | "sh" | "ps1"
+        | "toml" | "yaml" | "yml" | "ini" | "conf" | "sql" => "text/plain",
+        _ => {
+            return Err(
+                "unsupported attachment type; use an image, PDF, or common text/code file"
+                    .to_string(),
+            )
+        }
+    };
+    Ok(mime)
+}
+
+fn validate_attachment(attachment: &Attachment) -> Result<(), String> {
+    if attachment.id.is_empty()
+        || attachment.id.len() > 128
+        || !attachment
+            .id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    {
+        return Err("attachment id is invalid".to_string());
+    }
+    if attachment.name.trim().is_empty() || attachment.name.len() > 255 {
+        return Err("attachment filename is invalid".to_string());
+    }
+    if attachment.media_type.trim().is_empty() || attachment.media_type.len() > 128 {
+        return Err("attachment media type is invalid".to_string());
+    }
+    if attachment.size == 0 || attachment.size > MAX_ATTACHMENT_BYTES {
+        return Err("attachment size is invalid".to_string());
+    }
+    if !attachment.blob_key.starts_with("attachment/") || attachment.blob_key.len() > 256 {
+        return Err("attachment blob key is invalid".to_string());
+    }
+    Ok(())
+}
+
+fn upload_attachment_from_path<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    conversation_id: &str,
+    path: PathBuf,
+) -> Result<Attachment, String> {
+    if !valid_conversation_id(conversation_id) {
+        return Err("conversation id is invalid".to_string());
+    }
+    request_vault_access(reader, writer, next)?;
+
+    let metadata =
+        fs::symlink_metadata(&path).map_err(|error| format!("cannot inspect attachment: {error}"))?;
+    if !metadata.file_type().is_file() || metadata.file_type().is_symlink() {
+        return Err("attachment must be a regular file".to_string());
+    }
+    let size = metadata.len();
+    if size == 0 {
+        return Err("attachment is empty".to_string());
+    }
+    if size > MAX_ATTACHMENT_BYTES {
+        return Err(format!(
+            "attachment exceeds the current {} MiB Marielle limit",
+            MAX_ATTACHMENT_BYTES / 1024 / 1024
+        ));
+    }
+    let name = path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "attachment filename is invalid".to_string())?
+        .to_string();
+    let media_type = attachment_mime_type(&path)?.to_string();
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let id = format!("att-{}-{nonce}", std::process::id());
+    let blob_key = format!("attachment/{conversation_id}/{id}");
+
+    let begin = call_host(
+        reader,
+        writer,
+        next,
+        "vault.blob.begin",
+        json!({"key":blob_key,"size":size}),
+    )?;
+    let upload_id = begin
+        .get("uploadId")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "host did not return a Vault blob upload id".to_string())?
+        .to_string();
+    let chunk_size = begin
+        .get("chunkSize")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| "host did not return a Vault blob chunk size".to_string())?
+        as usize;
+    if chunk_size == 0 || chunk_size > 4 * 1024 * 1024 {
+        return Err("host returned an invalid Vault blob chunk size".to_string());
+    }
+
+    let upload_result = (|| -> Result<(), String> {
+        let mut file = OpenOptions::new()
+            .read(true)
+            .open(&path)
+            .map_err(|error| format!("cannot read attachment: {error}"))?;
+        let mut index = 0u32;
+        let mut remaining = size;
+        while remaining > 0 {
+            let length = remaining.min(chunk_size as u64) as usize;
+            let mut bytes = vec![0u8; length];
+            file.read_exact(&mut bytes)
+                .map_err(|error| format!("cannot read attachment: {error}"))?;
+            call_host(
+                reader,
+                writer,
+                next,
+                "vault.blob.write",
+                json!({
+                    "key":blob_key,
+                    "uploadId":upload_id,
+                    "index":index,
+                    "data":STANDARD_NO_PAD.encode(bytes)
+                }),
+            )?;
+            remaining -= length as u64;
+            index += 1;
+        }
+        call_host(
+            reader,
+            writer,
+            next,
+            "vault.blob.commit",
+            json!({"key":blob_key,"uploadId":upload_id}),
+        )?;
+        Ok(())
+    })();
+
+    if let Err(error) = upload_result {
+        let _ = call_host(
+            reader,
+            writer,
+            next,
+            "vault.blob.abort",
+            json!({"key":blob_key,"uploadId":upload_id}),
+        );
+        return Err(error);
+    }
+
+    Ok(Attachment {
+        id,
+        name,
+        media_type,
+        size,
+        blob_key,
+    })
+}
+
+fn pick_attachment<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    conversation_id: &str,
+) -> Result<Option<Attachment>, String> {
+    let opened = call_host(
+        reader,
+        writer,
+        next,
+        "file.open",
+        json!({
+            "filters":[
+                {"name":"Supported files","extensions":["png","jpg","jpeg","webp","bmp","pdf","txt","md","json","csv","html","css","xml","rtf","js","ts","tsx","jsx","py","rs","java","c","cpp","h","hpp","cs","go","rb","php","sh","ps1","toml","yaml","yml","sql"]},
+                {"name":"All files","extensions":["*"]}
+            ]
+        }),
+    )?;
+    if opened.get("opened") == Some(&Value::Bool(false)) {
+        return Ok(None);
+    }
+    let path = opened
+        .get("path")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "host file.open did not return a path".to_string())?;
+    upload_attachment_from_path(reader, writer, next, conversation_id, PathBuf::from(path)).map(Some)
+}
+
+fn delete_attachment_blob<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    blob_key: &str,
+) -> Result<bool, String> {
+    if !blob_key.starts_with("attachment/") {
+        return Err("attachment blob key is invalid".to_string());
+    }
+    request_vault_access(reader, writer, next)?;
+    let result = call_host(
+        reader,
+        writer,
+        next,
+        "vault.blob.delete",
+        json!({"key":blob_key}),
+    )?;
+    Ok(result.get("deleted").and_then(Value::as_bool).unwrap_or(false))
+}
+
+fn read_attachment_data<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    attachment: &Attachment,
+) -> Result<String, String> {
+    validate_attachment(attachment)?;
+    let info = call_host(
+        reader,
+        writer,
+        next,
+        "vault.blob.info",
+        json!({"key":attachment.blob_key}),
+    )?;
+    if info.get("exists") != Some(&Value::Bool(true)) {
+        return Err(format!("attachment was not found: {}", attachment.name));
+    }
+    let size = info.get("size").and_then(Value::as_u64).unwrap_or(u64::MAX);
+    if size != attachment.size || size > MAX_ATTACHMENT_BYTES {
+        return Err(format!("attachment size changed: {}", attachment.name));
+    }
+    let chunks = info
+        .get("chunks")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| "host returned invalid Vault blob info".to_string())?
+        as u32;
+    let mut bytes = Vec::with_capacity(size as usize);
+    for index in 0..chunks {
+        let response = call_host(
+            reader,
+            writer,
+            next,
+            "vault.blob.read",
+            json!({"key":attachment.blob_key,"index":index}),
+        )?;
+        let data = response
+            .get("data")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "host returned invalid Vault blob data".to_string())?;
+        bytes.extend_from_slice(
+            &STANDARD_NO_PAD
+                .decode(data)
+                .map_err(|_| "host returned invalid Vault blob encoding".to_string())?,
+        );
+    }
+    Ok(STANDARD_NO_PAD.encode(bytes))
+}
+
+fn conversation_blob_keys(conversation: &Conversation) -> Vec<String> {
+    conversation
+        .messages
+        .iter()
+        .flat_map(|message| message.attachments.iter())
+        .map(|attachment| attachment.blob_key.clone())
+        .collect()
+}
+
 fn load_settings<R: Read, W: Write>(
     reader: &mut R,
     writer: &mut W,
