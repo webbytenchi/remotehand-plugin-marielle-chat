@@ -105,12 +105,15 @@ struct HostResponse {
 struct Settings {
     #[serde(default)]
     selected_model: String,
+    #[serde(default)]
+    sidebar_collapsed: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
             selected_model: String::new(),
+            sidebar_collapsed: false,
         }
     }
 }
@@ -215,6 +218,8 @@ struct SettingsSetParams {
     selected_model: String,
     #[serde(default)]
     user_instructions: String,
+    #[serde(default)]
+    sidebar_collapsed: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1308,6 +1313,7 @@ fn dispatch<R: Read, W: Write>(
             }
             let settings = Settings {
                 selected_model: params.selected_model,
+                sidebar_collapsed: params.sidebar_collapsed,
             };
             let private = PrivateSettings {
                 version: 2,
@@ -1626,6 +1632,11 @@ mod tests {
         assert!(DEFAULT_SYSTEM_PROMPT.contains("Do not describe yourself as an AI"));
         assert!(DEFAULT_SYSTEM_PROMPT.contains("Always identify yourself only as Marielle"));
         assert!(DEFAULT_SYSTEM_PROMPT.contains("whether you are an AI"));
+    }
+
+    #[test]
+    fn ui_settings_default_to_visible_sidebar() {
+        assert!(!Settings::default().sidebar_collapsed);
     }
 
     #[test]
