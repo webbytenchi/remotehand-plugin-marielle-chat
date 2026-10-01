@@ -111,6 +111,8 @@ impl Default for Settings {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct PrivateSettings {
+    #[serde(default)]
+    version: u32,
     #[serde(default = "default_user_instructions")]
     user_instructions: String,
 }
@@ -122,6 +124,7 @@ fn default_user_instructions() -> String {
 impl Default for PrivateSettings {
     fn default() -> Self {
         Self {
+            version: 1,
             user_instructions: default_user_instructions(),
         }
     }
@@ -442,7 +445,16 @@ fn load_private_settings<R: Read, W: Write>(
     let Some(raw) = get_document(reader, writer, next, PRIVATE_SETTINGS_KEY)? else {
         return Ok(PrivateSettings::default());
     };
-    serde_json::from_str(&raw).map_err(|e| format!("private settings are invalid: {e}"))
+    let mut settings: PrivateSettings =
+        serde_json::from_str(&raw).map_err(|e| format!("private settings are invalid: {e}"))?;
+    if settings.version == 0 {
+        settings.version = 1;
+        if settings.user_instructions.trim().is_empty() {
+            settings.user_instructions = default_user_instructions();
+        }
+        save_private_settings(reader, writer, next, &settings)?;
+    }
+    Ok(settings)
 }
 
 fn save_private_settings<R: Read, W: Write>(
@@ -837,6 +849,7 @@ fn dispatch<R: Read, W: Write>(
                 selected_model: params.selected_model,
             };
             let private = PrivateSettings {
+                version: 1,
                 user_instructions: params.user_instructions,
             };
             save_settings(reader, writer, next, &settings)?;
@@ -1053,8 +1066,22 @@ mod tests {
     }
 
     #[test]
+    fn legacy_empty_private_settings_migrate_to_default_instructions() {
+        let mut settings: PrivateSettings =
+            serde_json::from_str(r#"{"userInstructions":""}"#).expect("parse legacy settings");
+        assert_eq!(settings.version, 0);
+        if settings.version == 0 && settings.user_instructions.trim().is_empty() {
+            settings.version = 1;
+            settings.user_instructions = default_user_instructions();
+        }
+        assert_eq!(settings.version, 1);
+        assert_eq!(settings.user_instructions, DEFAULT_USER_INSTRUCTIONS);
+    }
+
+    #[test]
     fn user_instructions_layer_after_identity() {
         let prompt = effective_system_prompt(&PrivateSettings {
+            version: 1,
             user_instructions: "Prefer concise answers.".to_string(),
         });
         assert!(prompt.starts_with(DEFAULT_SYSTEM_PROMPT));
