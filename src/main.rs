@@ -1304,6 +1304,7 @@ fn count_gemini_input_tokens<R: Read, W: Write>(
         return Ok(0);
     }
     let generate_request = json!({
+        "model":format!("models/{model}"),
         "systemInstruction":{"parts":[{"text":system_prompt}]},
         "contents":gemini_contents(reader, writer, next, conversation)?
     });
