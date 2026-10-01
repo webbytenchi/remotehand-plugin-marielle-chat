@@ -196,6 +196,23 @@ impl Default for AttachmentLibrary {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct ModuleActivityUsage {
+    activity: String,
+    count: u32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ModuleUsage {
+    module_id: String,
+    module_name: String,
+    count: u32,
+    #[serde(default)]
+    activities: Vec<ModuleActivityUsage>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Message {
     role: String,
     text: String,
@@ -204,6 +221,8 @@ struct Message {
     created_at: u64,
     #[serde(default)]
     attachment_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    module_usage: Vec<ModuleUsage>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -1724,6 +1743,42 @@ fn emit_module_activity<W: Write>(
     )
 }
 
+fn record_module_usage(
+    usage: &mut Vec<ModuleUsage>,
+    module: &modules::InstalledModule,
+    activity: &str,
+) {
+    if let Some(entry) = usage
+        .iter_mut()
+        .find(|entry| entry.module_id == module.manifest.id)
+    {
+        entry.count = entry.count.saturating_add(1);
+        if let Some(activity_entry) = entry
+            .activities
+            .iter_mut()
+            .find(|entry| entry.activity == activity)
+        {
+            activity_entry.count = activity_entry.count.saturating_add(1);
+        } else {
+            entry.activities.push(ModuleActivityUsage {
+                activity: activity.to_string(),
+                count: 1,
+            });
+        }
+        return;
+    }
+
+    usage.push(ModuleUsage {
+        module_id: module.manifest.id.clone(),
+        module_name: module.manifest.name.clone(),
+        count: 1,
+        activities: vec![ModuleActivityUsage {
+            activity: activity.to_string(),
+            count: 1,
+        }],
+    });
+}
+
 fn hidden_job_continuation(
     module: &modules::InstalledModule,
     request: &Value,
@@ -2345,6 +2400,7 @@ fn dispatch<R: Read, W: Write>(
                 provider_text,
                 created_at: stamp,
                 attachment_ids,
+                module_usage: Vec::new(),
             });
             pending.updated_at = stamp;
 
@@ -2358,6 +2414,7 @@ fn dispatch<R: Read, W: Write>(
                 .iter()
                 .any(|module| modules::has_permission(module, "responses.intercept"));
             let mut provider_conversation = pending.clone();
+            let mut module_usage = Vec::new();
             let answer = {
                 let mut final_answer = None;
                 for iteration in 0..modules::MAX_TOOL_ITERATIONS {
@@ -2378,6 +2435,7 @@ fn dispatch<R: Read, W: Write>(
                         &candidate,
                     )? {
                         let activity = module_activity_kind(intercept.job_request.as_ref());
+                        record_module_usage(&mut module_usage, &intercept.module, activity);
                         emit_module_activity(
                             writer,
                             &provider_conversation.id,
@@ -2418,6 +2476,7 @@ fn dispatch<R: Read, W: Write>(
                             provider_text: None,
                             created_at: hidden_stamp,
                             attachment_ids: Vec::new(),
+                            module_usage: Vec::new(),
                         });
                         provider_conversation.messages.push(Message {
                             role: "user".to_string(),
@@ -2425,6 +2484,7 @@ fn dispatch<R: Read, W: Write>(
                             provider_text: None,
                             created_at: hidden_stamp,
                             attachment_ids: Vec::new(),
+                            module_usage: Vec::new(),
                         });
                         provider_conversation.updated_at = hidden_stamp;
                         if iteration + 1 == modules::MAX_TOOL_ITERATIONS {
@@ -2457,6 +2517,7 @@ fn dispatch<R: Read, W: Write>(
                 provider_text: None,
                 created_at: stamp,
                 attachment_ids: Vec::new(),
+                module_usage,
             });
             pending.updated_at = stamp;
             save_conversation(reader, writer, next, &pending)?;
@@ -2594,6 +2655,36 @@ mod tests {
     }
 
     #[test]
+    fn module_usage_aggregates_safe_activity_counts() {
+        let module = modules::InstalledModule {
+            manifest: modules::ModuleManifest {
+                id: "chat2hand".to_string(),
+                name: "Chat2Hand".to_string(),
+                version: "0.1.0".to_string(),
+                api_version: modules::MODULE_API_VERSION,
+                min_marielle_version: "0.2.0".to_string(),
+                description: String::new(),
+                permissions: Vec::new(),
+                runtime: modules::ModuleRuntime {
+                    kind: "executable".to_string(),
+                    entrypoints: std::collections::HashMap::new(),
+                },
+            },
+            directory: PathBuf::new(),
+        };
+        let mut usage = Vec::new();
+        record_module_usage(&mut usage, &module, "memory");
+        record_module_usage(&mut usage, &module, "memory");
+        record_module_usage(&mut usage, &module, "shell");
+        assert_eq!(usage.len(), 1);
+        assert_eq!(usage[0].count, 3);
+        assert_eq!(usage[0].activities[0].activity, "memory");
+        assert_eq!(usage[0].activities[0].count, 2);
+        assert_eq!(usage[0].activities[1].activity, "shell");
+        assert_eq!(usage[0].activities[1].count, 1);
+    }
+
+    #[test]
     fn provider_only_text_is_not_returned_to_panel() {
         let conversation = Conversation {
             version: 1,
@@ -2607,6 +2698,7 @@ mod tests {
                 provider_text: Some("hidden provider bootstrap".to_string()),
                 created_at: 1,
                 attachment_ids: Vec::new(),
+                module_usage: Vec::new(),
             }],
         };
         let value = conversation_for_ui(&conversation).expect("sanitize conversation");
