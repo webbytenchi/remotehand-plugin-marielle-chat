@@ -226,9 +226,9 @@ function populateModels(){
   for(const select of [modelSelect,settingsModel]){select.innerHTML="";if(!state.models.length){const o=document.createElement("option");o.value="";o.textContent=state.apiKeyConfigured?"No compatible models found":"Configure Gemini";select.appendChild(o);select.disabled=true;continue}for(const model of state.models){const o=document.createElement("option");o.value=model.id;o.textContent=model.displayName||model.id;select.appendChild(o)}select.disabled=false;select.value=chooseModel(state.models,current)}
 }
 async function refreshModels(options={}){
-  const saveDefault=!!options.saveDefault;if(!state.apiKeyConfigured){state.models=[];populateModels();return}
+  const saveDefault=!!options.saveDefault;if(!state.apiKeyConfigured){state.models=[];populateModels();return{ok:false,error:"Configure a Gemini API key first."}}
   setStatus("Loading Gemini models…");
-  try{const result=await request("gemini.models");state.models=result.models||[];populateModels();const selected=chooseModel(state.models,state.settings.selectedModel);if(saveDefault&&selected&&selected!==state.settings.selectedModel){state.settings.selectedModel=selected;await saveSettings()}setStatus("")}catch(error){state.models=[];populateModels();setStatus(String(error))}
+  try{const result=await request("gemini.models");state.models=result.models||[];populateModels();const selected=chooseModel(state.models,state.settings.selectedModel);if(saveDefault&&selected&&selected!==state.settings.selectedModel){state.settings.selectedModel=selected;await saveSettings()}setStatus("");return{ok:true,error:""}}catch(error){const message=String(error);state.models=[];populateModels();setStatus(message);return{ok:false,error:message}}
 }
 async function bootstrap(){
   lockStatus.textContent="Opening Vault…";
@@ -252,10 +252,11 @@ async function completeFirstRun(){
   firstRunSave.disabled=true;firstRunApiKey.disabled=true;firstRunStatus.textContent="Saving key to RemoteHand Vault…";
   try{
     await request("gemini.key.set",{apiKey:value});
-    state.apiKeyConfigured=true;$("deleteKey").disabled=false;$("keyStatus").textContent="Gemini API key is stored in Vault.";firstRunStatus.textContent="Loading Gemini models…";
-    await refreshModels({saveDefault:true});
-    firstRunApiKey.value="";firstRun.hidden=true;firstRunStatus.textContent="";
-    await finishBootstrapAfterKey();
+    state.apiKeyConfigured=true;$("deleteKey").disabled=false;$("keyStatus").textContent="Gemini API key is stored in Vault.";firstRunStatus.textContent="Checking the key and loading Gemini models…";
+    const modelResult=await refreshModels({saveDefault:true});
+    if(!modelResult.ok){firstRunStatus.textContent=modelResult.error||"Could not load Gemini models with this key.";return}
+    if(state.conversations.length)await loadConversation(state.conversations[0].id);
+    firstRunApiKey.value="";firstRun.hidden=true;firstRunStatus.textContent="";composer.focus();
   }catch(error){firstRunStatus.textContent=String(error)}
   finally{firstRunSave.disabled=false;firstRunApiKey.disabled=false}
 }
