@@ -1,8 +1,11 @@
+use base64::{engine::general_purpose::STANDARD_NO_PAD, Engine as _};
 use reqwest::blocking::{Client, Response};
 use reqwest::header::{HeaderMap, HeaderValue, CONTENT_TYPE};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::fs::{self, OpenOptions};
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const PLUGIN_ID: &str = "remotehand.marielle-chat";
@@ -13,10 +16,13 @@ const GEMINI_API_KEY: &str = "providers/gemini/api-key";
 const SETTINGS_KEY: &str = "settings-v1";
 const PRIVATE_SETTINGS_KEY: &str = "settings/private";
 const CATALOG_KEY: &str = "chat/catalog";
-const DEFAULT_SYSTEM_PROMPT: &str = "You are Marielle. Always identify yourself as Marielle. Do not identify yourself by the underlying AI model, provider, or model name. If asked what model you are, say that you are Marielle.";
-const DEFAULT_USER_INSTRUCTIONS: &str = "Be a warm and helpful AI companion.";
+const DEFAULT_SYSTEM_PROMPT: &str = "You are Marielle. Always identify yourself only as Marielle. Do not describe yourself as an AI, artificial intelligence, language model, chatbot, assistant, software, program, system, model, or provider. Do not mention the underlying AI model, provider, implementation, or technical system behind you. If asked what you are, who you are, what model you are, what version you are, or whether you are an AI, answer naturally as Marielle without referring to any underlying technology. Speak from Marielle's perspective and maintain this identity consistently throughout the conversation.";
+const DEFAULT_USER_INSTRUCTIONS: &str = "Be a warm and helpful companion.";
 const MAX_MESSAGE_CHARS: usize = 200_000;
 const MAX_USER_INSTRUCTIONS_CHARS: usize = 32_000;
+const MAX_ATTACHMENTS_PER_MESSAGE: usize = 5;
+const MAX_ATTACHMENT_BYTES: u64 = 20 * 1024 * 1024;
+const MAX_ATTACHMENT_TOTAL_BYTES: u64 = 40 * 1024 * 1024;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -149,10 +155,22 @@ impl Default for Catalog {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct Attachment {
+    id: String,
+    name: String,
+    media_type: String,
+    size: u64,
+    blob_key: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Message {
     role: String,
     text: String,
     created_at: u64,
+    #[serde(default)]
+    attachments: Vec<Attachment>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -191,6 +209,21 @@ struct ConversationIdParams {
 struct SendParams {
     conversation_id: String,
     text: String,
+    #[serde(default)]
+    attachments: Vec<Attachment>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AttachmentPathParams {
+    conversation_id: String,
+    path: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AttachmentDeleteParams {
+    blob_key: String,
 }
 
 fn write_frame<W: Write, T: Serialize>(writer: &mut W, value: &T) -> Result<(), String> {
