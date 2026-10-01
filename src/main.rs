@@ -997,7 +997,7 @@ fn load_private_settings<R: Read, W: Write>(
         serde_json::from_str(&raw).map_err(|e| format!("private settings are invalid: {e}"))?;
     if settings.version < 2 {
         let prior_default = "Be a warm and helpful AI companion.";
-        if settings.user_instructions.trim().is_empty()
+        if (settings.version == 0 && settings.user_instructions.trim().is_empty())
             || settings.user_instructions.trim() == prior_default
         {
             settings.user_instructions = default_user_instructions();
@@ -1855,12 +1855,33 @@ mod tests {
         let mut settings: PrivateSettings =
             serde_json::from_str(r#"{"userInstructions":""}"#).expect("parse legacy settings");
         assert_eq!(settings.version, 0);
-        if settings.version < 2 && settings.user_instructions.trim().is_empty() {
+        if settings.version < 2 {
+            if settings.version == 0 && settings.user_instructions.trim().is_empty() {
+                settings.user_instructions = default_user_instructions();
+            }
             settings.version = 2;
-            settings.user_instructions = default_user_instructions();
         }
         assert_eq!(settings.version, 2);
         assert_eq!(settings.user_instructions, DEFAULT_USER_INSTRUCTIONS);
+    }
+
+    #[test]
+    fn version_one_empty_private_settings_remain_empty() {
+        let mut settings = PrivateSettings {
+            version: 1,
+            user_instructions: String::new(),
+        };
+        if settings.version < 2 {
+            let prior_default = "Be a warm and helpful AI companion.";
+            if (settings.version == 0 && settings.user_instructions.trim().is_empty())
+                || settings.user_instructions.trim() == prior_default
+            {
+                settings.user_instructions = default_user_instructions();
+            }
+            settings.version = 2;
+        }
+        assert_eq!(settings.version, 2);
+        assert!(settings.user_instructions.is_empty());
     }
 
     #[test]
