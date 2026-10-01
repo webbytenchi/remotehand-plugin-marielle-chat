@@ -320,7 +320,7 @@ function moduleUsageTooltip(item){
 function openDebugTrace(trace,responseElapsedMs){
   const entries=Array.isArray(trace)?trace:[];
   debugBody.innerHTML="";
-  const warning=document.createElement("div");warning.className="debug-warning";warning.textContent="Debug trace shows observable provider/module traffic only. Credentials are not recorded. Tool arguments and results may contain sensitive information.";debugBody.appendChild(warning);
+  const warning=document.createElement("div");warning.className="debug-warning";warning.textContent="Debug trace shows observable provider/module traffic only. Marielle does not add provider or Vault credentials to the trace, but tool arguments and results may themselves contain sensitive information.";debugBody.appendChild(warning);
   const summary=document.createElement("div");summary.className="debug-trace-summary";summary.textContent="Total response time: "+formatElapsed(responseElapsedMs)+" · Trace entries: "+entries.length;debugBody.appendChild(summary);
   for(const entry of entries){
     const card=document.createElement("section");card.className="debug-trace-entry";
