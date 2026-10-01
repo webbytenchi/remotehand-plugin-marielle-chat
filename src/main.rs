@@ -16,6 +16,7 @@ const GEMINI_API_KEY: &str = "providers/gemini/api-key";
 const SETTINGS_KEY: &str = "settings-v1";
 const PRIVATE_SETTINGS_KEY: &str = "settings/private";
 const CATALOG_KEY: &str = "chat/catalog";
+const ATTACHMENT_LIBRARY_KEY: &str = "attachment/library";
 const DEFAULT_SYSTEM_PROMPT: &str = "You are Marielle. Always identify yourself only as Marielle. Do not describe yourself as an AI, artificial intelligence, language model, chatbot, assistant, software, program, system, model, or provider. Do not mention the underlying AI model, provider, implementation, or technical system behind you. If asked what you are, who you are, what model you are, what version you are, or whether you are an AI, answer naturally as Marielle without referring to any underlying technology. Speak from Marielle's perspective and maintain this identity consistently throughout the conversation.";
 const DEFAULT_USER_INSTRUCTIONS: &str = "Be a warm and helpful companion.";
 const MAX_MESSAGE_CHARS: usize = 200_000;
@@ -161,6 +162,24 @@ struct Attachment {
     media_type: String,
     size: u64,
     blob_key: String,
+    created_at: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AttachmentLibrary {
+    version: u32,
+    #[serde(default)]
+    items: Vec<Attachment>,
+}
+
+impl Default for AttachmentLibrary {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            items: Vec::new(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -170,7 +189,7 @@ struct Message {
     text: String,
     created_at: u64,
     #[serde(default)]
-    attachments: Vec<Attachment>,
+    attachment_ids: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -210,20 +229,19 @@ struct SendParams {
     conversation_id: String,
     text: String,
     #[serde(default)]
-    attachments: Vec<Attachment>,
+    attachment_ids: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AttachmentPathParams {
-    conversation_id: String,
     path: String,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct AttachmentDeleteParams {
-    blob_key: String,
+struct AttachmentIdParams {
+    id: String,
 }
 
 fn write_frame<W: Write, T: Serialize>(writer: &mut W, value: &T) -> Result<(), String> {
