@@ -1414,6 +1414,16 @@ fn dispatch<R: Read, W: Write>(
                 .ok_or_else(|| "configure a Gemini API key first".to_string())?;
             Ok(json!({"models":list_gemini_models(&key)?}))
         }
+        "help.open_gemini_key" => {
+            call_host(
+                reader,
+                writer,
+                next,
+                "link.open",
+                json!({"url":"https://aistudio.google.com/apikey"}),
+            )?;
+            Ok(json!({"opened":true}))
+        }
         "settings.set" => {
             request_vault_access(reader, writer, next)?;
             let params: SettingsSetParams = parse_params(&request.params, "settings.set")?;
