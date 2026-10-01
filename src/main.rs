@@ -2386,8 +2386,8 @@ fn dispatch<R: Read, W: Write>(
                             "started",
                         )?;
                         let continuation_result = (|| -> Result<String, String> {
-                            if let Some(text) = intercept.continuation_text {
-                                Ok(text)
+                            if let Some(text) = intercept.continuation_text.as_ref() {
+                                Ok(text.clone())
                             } else {
                                 let request = intercept
                                     .job_request
