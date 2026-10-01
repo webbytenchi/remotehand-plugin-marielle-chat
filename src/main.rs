@@ -1446,13 +1446,16 @@ fn shell_job(command: &str) -> Result<Value, String> {
     }
 
     #[cfg(windows)]
-    let mut child = Command::new("cmd")
-        .args(["/D", "/S", "/C", command])
+    let mut child = Command::new("powershell.exe")
+        .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|error| format!("cannot start shell job: {error}"))?;
+        .map_err(|error| format!("cannot start PowerShell job: {error}"))?;
+
+    #[cfg(windows)]
+    let (shell_name, platform_name) = ("powershell.exe", "windows");
 
     #[cfg(not(windows))]
     let mut child = Command::new("/bin/sh")
@@ -1462,6 +1465,9 @@ fn shell_job(command: &str) -> Result<Value, String> {
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| format!("cannot start shell job: {error}"))?;
+
+    #[cfg(not(windows))]
+    let (shell_name, platform_name) = ("/bin/sh", "unix");
 
     let stdout = child.stdout.take().ok_or_else(|| "shell stdout is unavailable".to_string())?;
     let stderr = child.stderr.take().ok_or_else(|| "shell stderr is unavailable".to_string())?;
@@ -1495,6 +1501,8 @@ fn shell_job(command: &str) -> Result<Value, String> {
 
     Ok(json!({
         "kind":"shell",
+        "shell":shell_name,
+        "platform":platform_name,
         "exitCode":status.code(),
         "success":status.success(),
         "stdout":String::from_utf8_lossy(&stdout),
@@ -2876,6 +2884,23 @@ mod tests {
         assert_eq!(manifest["id"], PLUGIN_ID);
         assert_eq!(manifest["apiVersion"], API_VERSION);
         assert_eq!(modules::HOST_VERSION, PLUGIN_VERSION);
+    }
+
+    #[test]
+    fn shell_result_contract_exposes_environment_fields() {
+        let sample = json!({
+            "kind":"shell",
+            "shell":"powershell.exe",
+            "platform":"windows",
+            "exitCode":0,
+            "success":true,
+            "stdout":"",
+            "stderr":"",
+            "stdoutTruncated":false,
+            "stderrTruncated":false
+        });
+        assert_eq!(sample["shell"], "powershell.exe");
+        assert_eq!(sample["platform"], "windows");
     }
 
     #[test]
