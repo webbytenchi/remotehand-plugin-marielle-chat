@@ -1691,6 +1691,39 @@ fn execute_module_job<R: Read, W: Write>(
     }
 }
 
+fn module_activity_kind(request: Option<&Value>) -> &'static str {
+    match request
+        .and_then(|value| value.get("kind"))
+        .and_then(Value::as_str)
+    {
+        Some("memory") => "memory",
+        Some("shell") => "shell",
+        Some("http") => "network",
+        Some("date") | Some("time") => "local",
+        _ => "module",
+    }
+}
+
+fn emit_module_activity<W: Write>(
+    writer: &mut W,
+    conversation_id: &str,
+    module: &modules::InstalledModule,
+    activity: &str,
+    state: &str,
+) -> Result<(), String> {
+    emit_event(
+        writer,
+        "marielle.module.activity",
+        json!({
+            "conversationId":conversation_id,
+            "moduleId":module.manifest.id,
+            "moduleName":module.manifest.name,
+            "activity":activity,
+            "state":state
+        }),
+    )
+}
+
 fn hidden_job_continuation(
     module: &modules::InstalledModule,
     request: &Value,
@@ -2344,22 +2377,40 @@ fn dispatch<R: Read, W: Write>(
                         &provider_conversation.id,
                         &candidate,
                     )? {
-                        let continuation = if let Some(text) = intercept.continuation_text {
-                            text
-                        } else {
-                            let request = intercept
-                                .job_request
-                                .as_ref()
-                                .ok_or_else(|| "module interception had no continuation".to_string())?;
-                            let result = execute_module_job(
-                                reader,
-                                writer,
-                                next,
-                                &intercept.module,
-                                request,
-                            )?;
-                            hidden_job_continuation(&intercept.module, request, &result)?
-                        };
+                        let activity = module_activity_kind(intercept.job_request.as_ref());
+                        emit_module_activity(
+                            writer,
+                            &provider_conversation.id,
+                            &intercept.module,
+                            activity,
+                            "started",
+                        )?;
+                        let continuation_result = (|| -> Result<String, String> {
+                            if let Some(text) = intercept.continuation_text {
+                                Ok(text)
+                            } else {
+                                let request = intercept
+                                    .job_request
+                                    .as_ref()
+                                    .ok_or_else(|| "module interception had no continuation".to_string())?;
+                                let result = execute_module_job(
+                                    reader,
+                                    writer,
+                                    next,
+                                    &intercept.module,
+                                    request,
+                                )?;
+                                hidden_job_continuation(&intercept.module, request, &result)
+                            }
+                        })();
+                        let _ = emit_module_activity(
+                            writer,
+                            &provider_conversation.id,
+                            &intercept.module,
+                            activity,
+                            "finished",
+                        );
+                        let continuation = continuation_result?;
                         let hidden_stamp = now_ms();
                         provider_conversation.messages.push(Message {
                             role: "assistant".to_string(),
@@ -2530,6 +2581,16 @@ mod tests {
         assert_eq!(manifest["id"], PLUGIN_ID);
         assert_eq!(manifest["apiVersion"], API_VERSION);
         assert_eq!(modules::HOST_VERSION, PLUGIN_VERSION);
+    }
+
+    #[test]
+    fn module_activity_kind_uses_safe_host_labels() {
+        assert_eq!(module_activity_kind(Some(&json!({"kind":"memory"}))), "memory");
+        assert_eq!(module_activity_kind(Some(&json!({"kind":"shell"}))), "shell");
+        assert_eq!(module_activity_kind(Some(&json!({"kind":"http"}))), "network");
+        assert_eq!(module_activity_kind(Some(&json!({"kind":"date"}))), "local");
+        assert_eq!(module_activity_kind(Some(&json!({"kind":"custom"}))), "module");
+        assert_eq!(module_activity_kind(None), "module");
     }
 
     #[test]
