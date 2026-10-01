@@ -1673,7 +1673,11 @@ fn module_memory_job<R: Read, W: Write>(
                 let replaced_at = now_ms();
                 let mut history =
                     load_module_memory_history(reader, writer, next, &module.manifest.id, key)?;
-                let version_id = format!("{replaced_at}-{}", history.len());
+                let version_id = if history.len() >= MAX_MEMORY_HISTORY_ENTRIES {
+                    history.remove(0).version_id
+                } else {
+                    format!("{replaced_at}-{}", history.len())
+                };
                 set_document(
                     reader,
                     writer,
@@ -1689,10 +1693,6 @@ fn module_memory_job<R: Read, W: Write>(
                     version_id,
                     replaced_at,
                 });
-                if history.len() > MAX_MEMORY_HISTORY_ENTRIES {
-                    let remove = history.len() - MAX_MEMORY_HISTORY_ENTRIES;
-                    history.drain(0..remove);
-                }
                 save_module_memory_history(
                     reader,
                     writer,
