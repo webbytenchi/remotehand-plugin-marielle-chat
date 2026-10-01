@@ -18,7 +18,7 @@ The first provider is Gemini, but Marielle's identity is deliberately independen
 - Gemini as the first provider
 - Gemini API key stored in RemoteHand Vault
 - first-run setup prompts for the Gemini API key after Vault access and keeps setup visible until Gemini models can be loaded
-- first-run setup links directly to Google AI Studio's Gemini API key page for users who do not have a key yet
+- first-run setup opens Google AI Studio's Gemini API key page in the system browser through RemoteHand's permission-gated external-link host service
 - dynamic Gemini model discovery and model selector
 - streamed Gemini responses
 - encrypted local conversation history in RemoteHand Vault
