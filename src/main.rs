@@ -3,17 +3,21 @@ use reqwest::blocking::{Client, Response};
 use reqwest::header::{HeaderMap, HeaderValue, CONTENT_TYPE};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
+
+mod modules;
 use std::io::{self, BufRead, BufReader, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const PLUGIN_ID: &str = "remotehand.marielle-chat";
-const PLUGIN_VERSION: &str = "0.1.0";
+const PLUGIN_VERSION: &str = "0.2.0";
 const API_VERSION: u32 = 1;
 const MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
 const GEMINI_API_KEY: &str = "providers/gemini/api-key";
 const SETTINGS_KEY: &str = "settings-v1";
+const MODULE_SETTINGS_KEY: &str = "modules-v1";
 const PRIVATE_SETTINGS_KEY: &str = "settings/private";
 const CATALOG_KEY: &str = "chat/catalog";
 const ATTACHMENT_LIBRARY_KEY: &str = "attachment/library";
@@ -193,6 +197,8 @@ impl Default for AttachmentLibrary {
 struct Message {
     role: String,
     text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    provider_text: Option<String>,
     created_at: u64,
     #[serde(default)]
     attachment_ids: Vec<String>,
@@ -265,6 +271,36 @@ struct AttachmentIdParams {
 #[serde(rename_all = "camelCase")]
 struct ClipboardParams {
     text: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ModuleIdParams {
+    id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ModuleEnabledParams {
+    id: String,
+    enabled: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ModuleSettingsState {
+    version: u32,
+    #[serde(default)]
+    enabled_ids: Vec<String>,
+}
+
+impl Default for ModuleSettingsState {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            enabled_ids: Vec::new(),
+        }
+    }
 }
 
 fn write_frame<W: Write, T: Serialize>(writer: &mut W, value: &T) -> Result<(), String> {
@@ -1149,6 +1185,177 @@ fn title_from_message(text: &str) -> String {
     title
 }
 
+fn load_module_settings<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+) -> Result<ModuleSettingsState, String> {
+    let result = call_host(
+        reader,
+        writer,
+        next,
+        "storage.get",
+        json!({"key":MODULE_SETTINGS_KEY}),
+    )?;
+    let mut settings = match result.get("value") {
+        Some(Value::Null) | None => ModuleSettingsState::default(),
+        Some(value) => serde_json::from_value(value.clone())
+            .map_err(|e| format!("module settings are invalid: {e}"))?,
+    };
+    settings.version = 1;
+    settings.enabled_ids.retain(|id| {
+        !id.is_empty()
+            && id.len() <= 96
+            && id.bytes().all(|b| {
+                b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')
+            })
+    });
+    settings.enabled_ids.sort();
+    settings.enabled_ids.dedup();
+    Ok(settings)
+}
+
+fn save_module_settings<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    settings: &ModuleSettingsState,
+) -> Result<(), String> {
+    call_host(
+        reader,
+        writer,
+        next,
+        "storage.set",
+        json!({"key":MODULE_SETTINGS_KEY,"value":settings}),
+    )?;
+    Ok(())
+}
+
+fn module_infos<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+) -> Result<Vec<modules::ModuleInfo>, String> {
+    let settings = load_module_settings(reader, writer, next)?;
+    let enabled = settings.enabled_ids.into_iter().collect::<HashSet<_>>();
+    modules::list_modules(&enabled)
+}
+
+fn enabled_modules<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+) -> Result<Vec<modules::InstalledModule>, String> {
+    let settings = load_module_settings(reader, writer, next)?;
+    let mut result = Vec::new();
+    for id in settings.enabled_ids {
+        result.push(modules::load_module(&id).map_err(|error| {
+            format!("enabled module {id} could not be loaded: {error}")
+        })?);
+    }
+    Ok(result)
+}
+
+fn conversation_for_ui(conversation: &Conversation) -> Result<Value, String> {
+    let mut value = serde_json::to_value(conversation).map_err(|e| e.to_string())?;
+    if let Some(messages) = value.get_mut("messages").and_then(Value::as_array_mut) {
+        for message in messages {
+            if let Some(object) = message.as_object_mut() {
+                object.remove("providerText");
+            }
+        }
+    }
+    Ok(value)
+}
+
+fn apply_before_send_modules(
+    enabled: &[modules::InstalledModule],
+    conversation_id: &str,
+    original_text: &str,
+    attachment_ids: &[String],
+) -> Result<String, String> {
+    let mut effective = original_text.to_string();
+    for module in enabled {
+        if !modules::has_permission(module, "messages.inspect") {
+            continue;
+        }
+        let result = modules::call_module(
+            module,
+            "messages.before_send",
+            json!({
+                "conversationId":conversation_id,
+                "text":effective,
+                "attachmentIds":attachment_ids
+            }),
+        )?;
+        if let Some(replacement) = result.get("text").and_then(Value::as_str) {
+            if replacement != effective {
+                if !modules::has_permission(module, "messages.transform") {
+                    return Err(format!(
+                        "module {} attempted to transform a message without messages.transform",
+                        module.manifest.id
+                    ));
+                }
+                if replacement.chars().count() > modules::MAX_MODULE_HOOK_TEXT_CHARS {
+                    return Err(format!(
+                        "module {} returned an oversized transformed message",
+                        module.manifest.id
+                    ));
+                }
+                effective = replacement.to_string();
+            }
+        }
+    }
+    Ok(effective)
+}
+
+fn apply_response_modules(
+    enabled: &[modules::InstalledModule],
+    conversation_id: &str,
+    assistant_text: &str,
+) -> Result<Option<String>, String> {
+    for module in enabled {
+        if !modules::has_permission(module, "responses.intercept") {
+            continue;
+        }
+        let result = modules::call_module(
+            module,
+            "responses.before_commit",
+            json!({
+                "conversationId":conversation_id,
+                "text":assistant_text
+            }),
+        )?;
+        if result.get("suppress").and_then(Value::as_bool).unwrap_or(false) {
+            if !modules::has_permission(module, "provider.continue") {
+                return Err(format!(
+                    "module {} attempted to suppress a provider response without provider.continue",
+                    module.manifest.id
+                ));
+            }
+            let continuation = result
+                .get("continuationText")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim();
+            if continuation.is_empty() {
+                return Err(format!(
+                    "module {} suppressed a provider response without a continuation",
+                    module.manifest.id
+                ));
+            }
+            if continuation.chars().count() > modules::MAX_MODULE_HOOK_TEXT_CHARS {
+                return Err(format!(
+                    "module {} returned an oversized provider continuation",
+                    module.manifest.id
+                ));
+            }
+            return Ok(Some(continuation.to_string()));
+        }
+    }
+    Ok(None)
+}
+
 fn effective_system_prompt(private: &PrivateSettings) -> String {
     let extra = private.user_instructions.trim();
     if extra.is_empty() {
@@ -1181,7 +1388,7 @@ fn gemini_headers(api_key: &str) -> Result<HeaderMap, String> {
 fn gemini_client() -> Result<Client, String> {
     Client::builder()
         .timeout(Duration::from_secs(180))
-        .user_agent("RemoteHand-Marielle-Chat/0.1.0")
+        .user_agent("RemoteHand-Marielle-Chat/0.2.0")
         .build()
         .map_err(|e| e.to_string())
 }
@@ -1260,8 +1467,9 @@ fn gemini_contents<R: Read, W: Write>(
     let mut contents = Vec::new();
     for message in &conversation.messages {
         let mut parts = Vec::new();
-        if !message.text.is_empty() {
-            parts.push(json!({"text":message.text}));
+        let provider_text = message.provider_text.as_deref().unwrap_or(&message.text);
+        if !provider_text.is_empty() {
+            parts.push(json!({"text":provider_text}));
         }
         for id in &message.attachment_ids {
             let attachment = library
@@ -1337,6 +1545,7 @@ fn stream_gemini<R: Read, W: Write>(
     model: &str,
     system_prompt: &str,
     conversation: &Conversation,
+    emit_deltas: bool,
 ) -> Result<String, String> {
     if !valid_model_id(model) {
         return Err("select a valid Gemini model first".to_string());
@@ -1394,11 +1603,13 @@ fn stream_gemini<R: Read, W: Write>(
             if let Some(text) = part.get("text").and_then(Value::as_str) {
                 if !text.is_empty() {
                     answer.push_str(text);
-                    emit_event(
-                        writer,
-                        "marielle.chat.delta",
-                        json!({"conversationId":conversation_id,"text":text}),
-                    )?;
+                    if emit_deltas {
+                        emit_event(
+                            writer,
+                            "marielle.chat.delta",
+                            json!({"conversationId":conversation_id,"text":text}),
+                        )?;
+                    }
                 }
             }
         }
@@ -1433,7 +1644,8 @@ fn dispatch<R: Read, W: Write>(
                 "userInstructions":private.user_instructions,
                 "apiKeyConfigured":api_key_configured,
                 "conversations":conversations,
-                "attachments":attachment_library.items
+                "attachments":attachment_library.items,
+                "modules":module_infos(reader, writer, next)?
             }))
         }
         "gemini.key.set" => {
@@ -1491,6 +1703,58 @@ fn dispatch<R: Read, W: Write>(
             save_settings(reader, writer, next, &settings)?;
             save_private_settings(reader, writer, next, &private)?;
             Ok(json!({"settings":settings,"userInstructions":private.user_instructions}))
+        }
+        "module.list" => {
+            Ok(json!({"modules":module_infos(reader, writer, next)?}))
+        }
+        "module.install" => {
+            let opened = call_host(
+                reader,
+                writer,
+                next,
+                "file.open",
+                json!({
+                    "filters":[
+                        {"name":"Marielle module package","extensions":["zip"]}
+                    ]
+                }),
+            )?;
+            if opened.get("opened") == Some(&Value::Bool(false)) {
+                return Ok(json!({"opened":false}));
+            }
+            let path = opened
+                .get("path")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "host file.open did not return a module package path".to_string())?;
+            let manifest = modules::install_package(Path::new(path))?;
+            Ok(json!({
+                "opened":true,
+                "installed":manifest.id,
+                "modules":module_infos(reader, writer, next)?
+            }))
+        }
+        "module.set_enabled" => {
+            let params: ModuleEnabledParams =
+                parse_params(&request.params, "module.set_enabled")?;
+            let module = modules::load_module(&params.id)?;
+            let mut settings = load_module_settings(reader, writer, next)?;
+            settings.enabled_ids.retain(|id| id != &params.id);
+            if params.enabled {
+                settings.enabled_ids.push(module.manifest.id);
+            }
+            settings.enabled_ids.sort();
+            settings.enabled_ids.dedup();
+            save_module_settings(reader, writer, next, &settings)?;
+            Ok(json!({"modules":module_infos(reader, writer, next)?}))
+        }
+        "module.uninstall" => {
+            let params: ModuleIdParams =
+                parse_params(&request.params, "module.uninstall")?;
+            let mut settings = load_module_settings(reader, writer, next)?;
+            settings.enabled_ids.retain(|id| id != &params.id);
+            save_module_settings(reader, writer, next, &settings)?;
+            modules::uninstall_module(&params.id)?;
+            Ok(json!({"modules":module_infos(reader, writer, next)?}))
         }
         "attachment.list" => {
             request_vault_access(reader, writer, next)?;
@@ -1591,7 +1855,9 @@ fn dispatch<R: Read, W: Write>(
         "chat.load" => {
             request_vault_access(reader, writer, next)?;
             let params: ConversationIdParams = parse_params(&request.params, "chat.load")?;
-            Ok(json!({"conversation":load_conversation(reader, writer, next, &params.conversation_id)?}))
+            let conversation =
+                load_conversation(reader, writer, next, &params.conversation_id)?;
+            Ok(json!({"conversation":conversation_for_ui(&conversation)?}))
         }
         "chat.delete" => {
             request_vault_access(reader, writer, next)?;
@@ -1662,6 +1928,7 @@ fn dispatch<R: Read, W: Write>(
                 .ok_or_else(|| "configure a Gemini API key first".to_string())?;
             let mut conversation =
                 load_conversation(reader, writer, next, &params.conversation_id)?;
+            let enabled = enabled_modules(reader, writer, next)?;
 
             let stamp = now_ms();
             if conversation.messages.is_empty() {
@@ -1675,10 +1942,23 @@ fn dispatch<R: Read, W: Write>(
                 };
             }
 
+            let effective_text = apply_before_send_modules(
+                &enabled,
+                &conversation.id,
+                text,
+                &attachment_ids,
+            )?;
+            let provider_text = if effective_text == text {
+                None
+            } else {
+                Some(effective_text)
+            };
+
             let mut pending = conversation.clone();
             pending.messages.push(Message {
                 role: "user".to_string(),
                 text: text.to_string(),
+                provider_text,
                 created_at: stamp,
                 attachment_ids,
             });
@@ -1689,20 +1969,74 @@ fn dispatch<R: Read, W: Write>(
                 "marielle.chat.started",
                 json!({"conversationId":pending.id}),
             )?;
-            let answer = stream_gemini(
-                reader,
-                writer,
-                next,
-                &api_key,
-                &settings.selected_model,
-                &effective_system_prompt(&private),
-                &pending,
-            )?;
+
+            let intercept_responses = enabled
+                .iter()
+                .any(|module| modules::has_permission(module, "responses.intercept"));
+            let mut provider_conversation = pending.clone();
+            let answer = {
+                let mut final_answer = None;
+                for iteration in 0..modules::MAX_TOOL_ITERATIONS {
+                    let candidate = stream_gemini(
+                        reader,
+                        writer,
+                        next,
+                        &api_key,
+                        &settings.selected_model,
+                        &effective_system_prompt(&private),
+                        &provider_conversation,
+                        !intercept_responses,
+                    )?;
+
+                    if let Some(continuation) = apply_response_modules(
+                        &enabled,
+                        &provider_conversation.id,
+                        &candidate,
+                    )? {
+                        let hidden_stamp = now_ms();
+                        provider_conversation.messages.push(Message {
+                            role: "assistant".to_string(),
+                            text: candidate,
+                            provider_text: None,
+                            created_at: hidden_stamp,
+                            attachment_ids: Vec::new(),
+                        });
+                        provider_conversation.messages.push(Message {
+                            role: "user".to_string(),
+                            text: continuation,
+                            provider_text: None,
+                            created_at: hidden_stamp,
+                            attachment_ids: Vec::new(),
+                        });
+                        provider_conversation.updated_at = hidden_stamp;
+                        if iteration + 1 == modules::MAX_TOOL_ITERATIONS {
+                            return Err(format!(
+                                "Marielle module tool loop exceeded {} iterations",
+                                modules::MAX_TOOL_ITERATIONS
+                            ));
+                        }
+                        continue;
+                    }
+
+                    final_answer = Some(candidate);
+                    break;
+                }
+                final_answer.ok_or_else(|| "provider produced no final response".to_string())?
+            };
+
+            if intercept_responses {
+                emit_event(
+                    writer,
+                    "marielle.chat.delta",
+                    json!({"conversationId":pending.id,"text":answer}),
+                )?;
+            }
 
             let stamp = now_ms();
             pending.messages.push(Message {
                 role: "assistant".to_string(),
                 text: answer.clone(),
+                provider_text: None,
                 created_at: stamp,
                 attachment_ids: Vec::new(),
             });
@@ -1714,7 +2048,7 @@ fn dispatch<R: Read, W: Write>(
                 json!({"conversationId":pending.id}),
             )?;
             Ok(json!({
-                "conversation":pending,
+                "conversation":conversation_for_ui(&pending)?,
                 "assistantText":answer
             }))
         }
