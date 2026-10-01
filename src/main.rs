@@ -2716,6 +2716,31 @@ mod tests {
     }
 
     #[test]
+    fn reply_timing_metadata_serializes_for_ui() {
+        let message = Message {
+            role: "assistant".to_string(),
+            text: "Done".to_string(),
+            provider_text: None,
+            created_at: 1,
+            attachment_ids: Vec::new(),
+            module_usage: vec![ModuleUsage {
+                module_id: "chat2hand".to_string(),
+                module_name: "Chat2Hand".to_string(),
+                count: 1,
+                elapsed_ms: 14,
+                activities: vec![ModuleActivityUsage {
+                    activity: "memory".to_string(),
+                    count: 1,
+                }],
+            }],
+            response_elapsed_ms: 3800,
+        };
+        let value = serde_json::to_value(&message).expect("serialize message timing");
+        assert_eq!(value["responseElapsedMs"], 3800);
+        assert_eq!(value["moduleUsage"][0]["elapsedMs"], 14);
+    }
+
+    #[test]
     fn provider_only_text_is_not_returned_to_panel() {
         let conversation = Conversation {
             version: 1,
