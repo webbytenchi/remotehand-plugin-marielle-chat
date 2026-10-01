@@ -13,6 +13,7 @@ All notable changes to RemoteHand Marielle Chat are documented here.
 - Provider-only outgoing-message transformation while preserving the original visible user message.
 - Provider-response interception and hidden continuation loop for backend tool workflows.
 - Permission-gated typed module jobs for shell execution, local date/time, HTTP GET, and module-scoped Vault memory.
+- Versioned module memory history: changed values preserve prior states with replacement timestamps, with up to 50 prior values retained per key.
 - Module settings UI with permission review before enabling.
 - Dynamic pending-reply activity indicator that shows when Marielle is using a backend module, with safe host-controlled labels for memory, shell, network, and local-tool activity.
 - Persistent reply timing metadata: muted total response time beside reply actions, plus cumulative per-module elapsed time in module-usage tooltips.
