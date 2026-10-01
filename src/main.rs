@@ -107,6 +107,8 @@ struct Settings {
     selected_model: String,
     #[serde(default)]
     sidebar_collapsed: bool,
+    #[serde(default)]
+    read_aloud_voice: String,
 }
 
 impl Default for Settings {
@@ -114,6 +116,7 @@ impl Default for Settings {
         Self {
             selected_model: String::new(),
             sidebar_collapsed: false,
+            read_aloud_voice: String::new(),
         }
     }
 }
@@ -220,6 +223,8 @@ struct SettingsSetParams {
     user_instructions: String,
     #[serde(default)]
     sidebar_collapsed: bool,
+    #[serde(default)]
+    read_aloud_voice: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1311,9 +1316,13 @@ fn dispatch<R: Read, W: Write>(
             if params.user_instructions.chars().count() > MAX_USER_INSTRUCTIONS_CHARS {
                 return Err("user instructions are too long".to_string());
             }
+            if params.read_aloud_voice.chars().count() > 240 {
+                return Err("read aloud voice name is too long".to_string());
+            }
             let settings = Settings {
                 selected_model: params.selected_model,
                 sidebar_collapsed: params.sidebar_collapsed,
+                read_aloud_voice: params.read_aloud_voice,
             };
             let private = PrivateSettings {
                 version: 2,
@@ -1636,7 +1645,9 @@ mod tests {
 
     #[test]
     fn ui_settings_default_to_visible_sidebar() {
-        assert!(!Settings::default().sidebar_collapsed);
+        let settings = Settings::default();
+        assert!(!settings.sidebar_collapsed);
+        assert!(settings.read_aloud_voice.is_empty());
     }
 
     #[test]
