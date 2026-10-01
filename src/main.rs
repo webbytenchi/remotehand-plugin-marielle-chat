@@ -773,7 +773,10 @@ fn add_library_attachment<R: Read, W: Write>(
     let mut library = load_attachment_library(reader, writer, next)?;
     library.items.retain(|item| item.id != attachment.id);
     library.items.insert(0, attachment.clone());
-    save_attachment_library(reader, writer, next, &library)?;
+    if let Err(error) = save_attachment_library(reader, writer, next, &library) {
+        let _ = delete_attachment_blob(reader, writer, next, &attachment.blob_key);
+        return Err(error);
+    }
     Ok(attachment)
 }
 
