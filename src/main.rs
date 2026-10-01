@@ -1345,7 +1345,7 @@ fn dispatch<R: Read, W: Write>(
                 .iter()
                 .find(|item| item.id == params.id)
                 .ok_or_else(|| "saved attachment was not found".to_string())?;
-            if !attachment.media_type.starts_with("image/") || attachment.size > 2 * 1024 * 1024 {
+            if !attachment.media_type.starts_with("image/") || attachment.size > 8 * 1024 * 1024 {
                 return Ok(json!({"preview":null}));
             }
             let bytes = read_attachment_bytes(reader, writer, next, attachment)?;
@@ -1623,7 +1623,7 @@ mod tests {
     }
 
     #[test]
-    fn user_instructions_default_to_warm_and_helpful() {
+    fn user_instructions_default_to_warm_and_helpful_companion() {
         assert_eq!(PrivateSettings::default().user_instructions, DEFAULT_USER_INSTRUCTIONS);
     }
 
@@ -1663,6 +1663,33 @@ mod tests {
     fn builds_titles_from_first_message() {
         assert_eq!(title_from_message("  hello   world  "), "hello world");
         assert_eq!(title_from_message("   "), "New chat");
+    }
+
+    #[test]
+    fn validates_attachment_types_and_limits() {
+        assert_eq!(
+            attachment_mime_type(Path::new("photo.png")).unwrap(),
+            "image/png"
+        );
+        assert_eq!(
+            attachment_mime_type(Path::new("document.pdf")).unwrap(),
+            "application/pdf"
+        );
+        assert_eq!(
+            attachment_mime_type(Path::new("script.rs")).unwrap(),
+            "text/plain"
+        );
+        assert!(attachment_mime_type(Path::new("archive.zip")).is_err());
+
+        let attachment = Attachment {
+            id: "att-123".to_string(),
+            name: "photo.png".to_string(),
+            media_type: "image/png".to_string(),
+            size: 1024,
+            blob_key: "attachment/att-123".to_string(),
+            created_at: 1,
+        };
+        assert!(validate_attachment(&attachment).is_ok());
     }
 
     #[test]
