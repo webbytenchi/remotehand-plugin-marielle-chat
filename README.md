@@ -29,6 +29,8 @@ The first provider is Gemini, but Marielle's identity is deliberately independen
 - Read aloud for Marielle replies using WebView/browser speech synthesis
 - female-preferred automatic voice selection plus a persisted Read aloud voice selector in Settings
 - unified side-by-side attachment tiles in user messages: image thumbnails for images, file/extension icons for non-images
+- native multi-file attachment selection when the host supports `file.open { multiple: true }` (up to the remaining 5-file message limit)
+- composer attachment tiles preload image previews before send so optimistic sent messages can show thumbnails immediately
 - larger image preview on click
 - collapsible conversation sidebar with the preference stored in plugin settings
 - Gemini Flash-Lite Latest preferred as the default discovered model when available; saved user selection still wins
