@@ -6,7 +6,7 @@ Repository: `webbytenchi/remotehand-plugin-marielle-chat`
 
 ## Status
 
-**v0.1.0 foundation is now under active implementation on top of the RemoteHand v1.3.x Vault and Plugin API v1 runtime.**
+**v0.1.0 is the first Marielle Chat release, built for RemoteHand v1.3.2 or newer on Plugin API v1.**
 
 The first provider is Gemini, but Marielle's identity is deliberately independent from Gemini so additional providers can be added later without redefining Marielle.
 
@@ -40,6 +40,8 @@ The first provider is Gemini, but Marielle's identity is deliberately independen
 - pending assistant replies show “Marielle is thinking…” inside the Marielle message instead of in the composer status area; the line is italic/muted and the three dots animate until streaming begins
 - model-aware context meter shows current Gemini input tokens against the selected model's reported input-token limit, using Gemini's countTokens API; warning begins at 70% and critical at 85%
 - narrow-width layout keeps the chat pane visible even when the persisted sidebar state is collapsed
+- compact narrow-width message layout prevents horizontal clipping
+- narrow-width sidebar opens as an overlay drawer and closes when the exposed chat area is clicked
 - chat typography inherits RemoteHand's configured Interface font and size; code remains monospace
 - RemoteHand theme integration
 - Vault lock redaction
@@ -93,6 +95,7 @@ v0.1.0 declares:
 - `vault.access.request`
 - `files.open`
 - `clipboard.write`
+- `links.open`
 - `storage.plugin`
 
 Plugin API remains **v1**.
@@ -115,13 +118,7 @@ dist\SHA256SUMS.txt
 
 ## Development
 
-Current foundation branch:
-
-~~~text
-emma-marielle-v0.1.0-foundation
-~~~
-
-See [docs/V0.1.0-SPEC.md](docs/V0.1.0-SPEC.md) for the approved implementation boundary and privacy/storage model.
+See [docs/V0.1.0-SPEC.md](docs/V0.1.0-SPEC.md) for the v0.1.0 implementation boundary and privacy/storage model.
 
 ## v0.1.0 attachment behavior
 
@@ -149,8 +146,3 @@ After the core chat experience is stable:
 - conversation rename/export features
 - stop-generation/cancellation
 
-- compact narrow-width layout keeps chat text readable without horizontal clipping
-
-- narrow-width sidebar drawer remains available without squeezing or blanking the chat pane
-
-- clicking the exposed chat area closes the narrow-width sidebar drawer
