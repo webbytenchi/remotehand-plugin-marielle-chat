@@ -115,6 +115,8 @@ struct Settings {
     sidebar_collapsed: bool,
     #[serde(default)]
     read_aloud_voice: String,
+    #[serde(default)]
+    debug_mode: bool,
 }
 
 impl Default for Settings {
@@ -123,6 +125,7 @@ impl Default for Settings {
             selected_model: String::new(),
             sidebar_collapsed: false,
             read_aloud_voice: String::new(),
+            debug_mode: false,
         }
     }
 }
@@ -227,6 +230,8 @@ struct Message {
     module_usage: Vec<ModuleUsage>,
     #[serde(default, skip_serializing_if = "is_zero_u64")]
     response_elapsed_ms: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    debug_trace: Vec<Value>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -256,6 +261,8 @@ struct SettingsSetParams {
     sidebar_collapsed: bool,
     #[serde(default)]
     read_aloud_voice: String,
+    #[serde(default)]
+    debug_mode: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -2291,6 +2298,7 @@ fn dispatch<R: Read, W: Write>(
                 selected_model: params.selected_model,
                 sidebar_collapsed: params.sidebar_collapsed,
                 read_aloud_voice: params.read_aloud_voice,
+                debug_mode: params.debug_mode,
             };
             let private = PrivateSettings {
                 version: 2,
@@ -2561,6 +2569,7 @@ fn dispatch<R: Read, W: Write>(
                 attachment_ids,
                 module_usage: Vec::new(),
                 response_elapsed_ms: 0,
+                debug_trace: Vec::new(),
             });
             pending.updated_at = stamp;
 
@@ -2575,19 +2584,47 @@ fn dispatch<R: Read, W: Write>(
                 .any(|module| modules::has_permission(module, "responses.intercept"));
             let mut provider_conversation = pending.clone();
             let mut module_usage = Vec::new();
+            let mut debug_trace: Vec<Value> = Vec::new();
             let answer = {
                 let mut final_answer = None;
                 for iteration in 0..modules::MAX_TOOL_ITERATIONS {
+                    let system_prompt = effective_system_prompt(&private);
+                    let provider_started = Instant::now();
+                    let trace_input = if settings.debug_mode {
+                        Some(json!({
+                            "model":settings.selected_model,
+                            "systemPrompt":system_prompt,
+                            "messages":provider_conversation.messages.iter().map(|message| {
+                                json!({
+                                    "role":message.role,
+                                    "text":message.provider_text.as_deref().unwrap_or(&message.text),
+                                    "attachmentIds":message.attachment_ids
+                                })
+                            }).collect::<Vec<_>>()
+                        }))
+                    } else {
+                        None
+                    };
                     let candidate = stream_gemini(
                         reader,
                         writer,
                         next,
                         &api_key,
                         &settings.selected_model,
-                        &effective_system_prompt(&private),
+                        &system_prompt,
                         &provider_conversation,
                         !intercept_responses,
                     )?;
+                    let provider_elapsed_ms = provider_started.elapsed().as_millis() as u64;
+                    if let Some(input) = trace_input {
+                        debug_trace.push(json!({
+                            "kind":"provider",
+                            "iteration":iteration + 1,
+                            "elapsedMs":provider_elapsed_ms,
+                            "input":input,
+                            "output":candidate
+                        }));
+                    }
 
                     if let Some(intercept) = apply_response_modules(
                         &enabled,
@@ -2603,24 +2640,26 @@ fn dispatch<R: Read, W: Write>(
                             activity,
                             "started",
                         )?;
-                        let continuation_result = (|| -> Result<String, String> {
-                            if let Some(text) = intercept.continuation_text.as_ref() {
-                                Ok(text.clone())
-                            } else {
-                                let request = intercept
-                                    .job_request
-                                    .as_ref()
-                                    .ok_or_else(|| "module interception had no continuation".to_string())?;
-                                let result = execute_module_job(
-                                    reader,
-                                    writer,
-                                    next,
-                                    &intercept.module,
-                                    request,
-                                )?;
-                                hidden_job_continuation(&intercept.module, request, &result)
-                            }
-                        })();
+                        let mut job_result: Option<Value> = None;
+                        let continuation_result = if let Some(text) = intercept.continuation_text.as_ref() {
+                            Ok(text.clone())
+                        } else {
+                            let request = intercept
+                                .job_request
+                                .as_ref()
+                                .ok_or_else(|| "module interception had no continuation".to_string())?;
+                            let result = execute_module_job(
+                                reader,
+                                writer,
+                                next,
+                                &intercept.module,
+                                request,
+                            )?;
+                            let continuation =
+                                hidden_job_continuation(&intercept.module, request, &result)?;
+                            job_result = Some(result);
+                            Ok(continuation)
+                        };
                         let _ = emit_module_activity(
                             writer,
                             &provider_conversation.id,
@@ -2638,6 +2677,21 @@ fn dispatch<R: Read, W: Write>(
                             activity,
                             module_elapsed_ms,
                         );
+                        if settings.debug_mode {
+                            debug_trace.push(json!({
+                                "kind":"module",
+                                "iteration":iteration + 1,
+                                "moduleId":intercept.module.manifest.id,
+                                "moduleName":intercept.module.manifest.name,
+                                "activity":activity,
+                                "hookElapsedMs":intercept.hook_elapsed_ms,
+                                "elapsedMs":module_elapsed_ms,
+                                "providerControl":candidate,
+                                "jobRequest":intercept.job_request,
+                                "jobResult":job_result,
+                                "hiddenContinuation":continuation
+                            }));
+                        }
                         let hidden_stamp = now_ms();
                         provider_conversation.messages.push(Message {
                             role: "assistant".to_string(),
@@ -2647,6 +2701,7 @@ fn dispatch<R: Read, W: Write>(
                             attachment_ids: Vec::new(),
                             module_usage: Vec::new(),
                             response_elapsed_ms: 0,
+                            debug_trace: Vec::new(),
                         });
                         provider_conversation.messages.push(Message {
                             role: "user".to_string(),
@@ -2656,6 +2711,7 @@ fn dispatch<R: Read, W: Write>(
                             attachment_ids: Vec::new(),
                             module_usage: Vec::new(),
                             response_elapsed_ms: 0,
+                            debug_trace: Vec::new(),
                         });
                         provider_conversation.updated_at = hidden_stamp;
                         if iteration + 1 == modules::MAX_TOOL_ITERATIONS {
@@ -2691,6 +2747,7 @@ fn dispatch<R: Read, W: Write>(
                 attachment_ids: Vec::new(),
                 module_usage,
                 response_elapsed_ms,
+                debug_trace,
             });
             pending.updated_at = stamp;
             save_conversation(reader, writer, next, &pending)?;
@@ -2926,6 +2983,7 @@ mod tests {
                 attachment_ids: Vec::new(),
                 module_usage: Vec::new(),
                 response_elapsed_ms: 0,
+                debug_trace: Vec::new(),
             }],
         };
         let value = conversation_for_ui(&conversation).expect("sanitize conversation");
