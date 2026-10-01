@@ -268,13 +268,30 @@ function renderMessages(){
   for(const msg of state.current.messages)addMessage(msg.role,msg.text,msg.attachmentIds||[],false,false);
   scrollBottom();
 }
+function setThinkingIndicator(label="Marielle is thinking"){
+  if(!streamNode||streamText)return;
+  streamNode.classList.add("thinking-state");
+  streamNode.textContent=label;
+  const dots=document.createElement("span");dots.className="thinking-dots";
+  for(let i=0;i<3;i++){const dot=document.createElement("span");dot.textContent=".";dots.appendChild(dot)}
+  streamNode.appendChild(dots);
+}
+function moduleActivityLabel(payload){
+  const name=(payload&&typeof payload.moduleName==="string"&&payload.moduleName.trim())?payload.moduleName.trim():"a module";
+  const activity=payload&&typeof payload.activity==="string"?payload.activity:"module";
+  const suffix=activity==="memory"?" memory":activity==="shell"?" shell":activity==="network"?" network":activity==="local"?" local tools":"";
+  return "Marielle is using "+name+suffix;
+}
 function addMessage(role,text,attachmentIds=[],streaming=false,autoScroll=true){
   const row=document.createElement("article");row.className="message "+(role==="assistant"?"assistant":"user");
   row.innerHTML='<div class="avatar">'+(role==="assistant"?"M":"You")+'</div><div class="message-body"><div class="message-role">'+(role==="assistant"?"Marielle":"You")+'</div><div class="message-text'+(streaming?" streaming-caret":"")+'"></div></div>';
   const body=row.querySelector(".message-text");
   if(role==="assistant"&&streaming&&!text){
     body.classList.add("thinking-state");
-    body.innerHTML='Marielle is thinking<span class="thinking-dots"><span>.</span><span>.</span><span>.</span></span>';
+    body.textContent="Marielle is thinking";
+    const dots=document.createElement("span");dots.className="thinking-dots";
+    for(let i=0;i<3;i++){const dot=document.createElement("span");dot.textContent=".";dots.appendChild(dot)}
+    body.appendChild(dots);
   }else{
     body.innerHTML=role==="assistant"?markdown(text):escapeHtml(text).replace(/\n/g,"<br>");
   }
@@ -481,6 +498,12 @@ async function deleteKey(){if(!state.apiKeyConfigured)return;$("deleteKey").disa
 async function commitSettings(){state.userInstructions=instructions.value;state.settings.selectedModel=settingsModel.value||"";state.settings.readAloudVoice=readAloudVoice.value||"";stopSpeaking();$("settingsSave").disabled=true;try{await saveSettings();modelSelect.value=state.settings.selectedModel;closeSettings();setStatus("Settings saved.");await refreshContextUsage();setTimeout(()=>setStatus(""),1400)}catch(error){$("keyStatus").textContent=String(error)}finally{$("settingsSave").disabled=false}}
 
 window.remotehand.onEvent("marielle.chat.delta",payload=>{if(!state.sending||!state.current||!payload||payload.conversationId!==state.current.id||!streamNode)return;streamText+=payload.text||"";streamNode.classList.remove("thinking-state");streamNode.innerHTML=markdown(streamText);enhanceCodeCopy(streamNode);scrollBottom()});
+window.remotehand.onEvent("marielle.module.activity",payload=>{
+  if(!state.sending||!state.current||!payload||payload.conversationId!==state.current.id||!streamNode||streamText)return;
+  if(payload.state==="started")setThinkingIndicator(moduleActivityLabel(payload));
+  else if(payload.state==="finished")setThinkingIndicator("Marielle is thinking");
+  scrollBottom();
+});
 window.remotehand.onEvent("marielle.chat.done",payload=>{if(state.current&&payload&&payload.conversationId===state.current.id&&streamNode)streamNode.classList.remove("streaming-caret")});
 window.remotehand.onEvent("marielle.chat.error",payload=>{if(state.sending)setStatus(payload&&payload.message?payload.message:"Marielle request failed.")});
 window.remotehand.onEvent("files.drop",async payload=>{if(state.sending||!payload||!Array.isArray(payload.paths))return;attachMenu.hidden=true;for(const path of payload.paths){if(state.pendingAttachmentIds.length>=5)break;try{setStatus("Adding dropped attachment…");await addDroppedPath(path)}catch(error){setStatus(String(error));return}}setStatus("")});
