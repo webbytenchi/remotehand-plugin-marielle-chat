@@ -49,7 +49,7 @@ button:hover:not(:disabled){background:var(--remotehand-button-hover,#2a3542)}bu
 .library-card{position:relative;min-width:0;border:1px solid var(--remotehand-border,#34404d);border-radius:9px;background:var(--remotehand-background,#0f141a);overflow:hidden;cursor:pointer}.library-card.selected{outline:2px solid var(--remotehand-accent-border,#5a84b3);background:var(--remotehand-accent-surface,#1d324b)}
 .library-thumb{height:96px;display:grid;place-items:center;background:var(--remotehand-surface-raised,#171f28);color:var(--remotehand-muted-text,#9aa8b8);font-size:22px;overflow:hidden}.library-thumb img{width:100%;height:100%;object-fit:cover}.library-meta{padding:8px}.library-name{font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.library-sub{font-size:10px;color:var(--remotehand-muted-text,#9aa8b8);margin-top:3px}.library-check{position:absolute;left:7px;top:7px;width:19px;height:19px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--remotehand-border,#485665);background:var(--remotehand-surface,#121820);font-size:11px}.library-card.selected .library-check{background:var(--remotehand-accent-surface,#234266);border-color:var(--remotehand-accent-border,#5a84b3)}.library-delete{position:absolute;right:6px;top:6px;padding:2px 6px;font-size:12px;opacity:.2}.library-card:hover .library-delete,.library-delete:focus-visible{opacity:1}
 .library-status{font-size:11px;color:var(--remotehand-muted-text,#9aa8b8);min-height:16px}.preview-modal{width:min(960px,96vw);max-height:92vh;overflow:hidden}.preview-body{padding:12px;display:grid;place-items:center;min-height:220px;background:var(--remotehand-background,#0f141a)}.preview-body img{max-width:100%;max-height:78vh;object-fit:contain}.preview-name{font-size:12px;color:var(--remotehand-muted-text,#9aa8b8);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-right:12px}
-.module-list{display:grid;gap:8px}.module-card{border:1px solid var(--remotehand-border,#33404d);border-radius:8px;padding:10px;background:var(--remotehand-surface,#121820);display:grid;gap:6px}.module-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}.module-card-title{font-weight:600}.module-card-meta,.module-permissions{font-size:11px;color:var(--remotehand-muted-text,#9aa8b8);overflow-wrap:anywhere}.module-actions{display:flex;gap:6px;flex-wrap:wrap}.module-empty{font-size:12px;color:var(--remotehand-muted-text,#9aa8b8);padding:8px 0}.module-status{font-size:11px;color:var(--remotehand-muted-text,#9aa8b8);min-height:16px}
+.module-manager{display:grid;gap:12px;margin-top:6px}.module-manager-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}.module-manager-heading>div:first-child{display:grid;gap:4px}.module-manager-heading strong{font-size:12px}.module-manager-heading span,.module-security-note span,.module-empty span,.module-card-meta{font-size:11px;color:var(--remotehand-muted-text,#9aa8b8)}.module-manager-toolbar{display:flex;gap:7px;flex-wrap:wrap;justify-content:flex-end}.module-security-note{display:grid;gap:4px;border:1px solid var(--remotehand-accent-border,#5a84b3);border-radius:8px;background:var(--remotehand-accent-surface,#16263a);padding:10px 11px}.module-list{display:grid;gap:10px}.module-card{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;border:1px solid var(--remotehand-border,#273343);border-radius:8px;padding:12px;background:var(--remotehand-surface,#0d141d)}.module-card-main{min-width:0;display:grid;gap:6px}.module-title-row{display:flex;align-items:center;gap:8px}.module-card-title{font-weight:600}.module-card-meta{overflow-wrap:anywhere}.module-card-description{margin:0;color:var(--remotehand-text,#aeb8c6);font-size:11px;line-height:1.45}.module-status-pill{border:1px solid var(--remotehand-border,#3a4655);border-radius:999px;color:var(--remotehand-muted-text,#8794a6);padding:2px 7px;font-size:9px;text-transform:uppercase;letter-spacing:.04em}.module-status-pill.enabled{border-color:var(--remotehand-accent-border,#5a84b3);background:var(--remotehand-accent-surface,#16263a);color:var(--remotehand-accent,#70a7e8)}.module-permissions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:10px}.module-permissions>strong{font-weight:600}.module-capabilities{display:flex;flex-wrap:wrap;gap:5px}.module-capabilities span{border:1px solid var(--remotehand-border,#303c4c);border-radius:999px;background:var(--remotehand-surface,#111823);color:var(--remotehand-muted-text,#9eabba);padding:2px 7px;font-size:9px;line-height:1.4;white-space:nowrap}.module-actions{display:flex;align-items:center;gap:8px}.module-actions button:disabled{opacity:.45;cursor:not-allowed}.module-empty{display:grid;gap:4px;padding:20px 14px;text-align:center;border:1px dashed var(--remotehand-border,#303c4c);border-radius:8px}.module-status{font-size:11px;color:var(--remotehand-muted-text,#9aa8b8);min-height:16px}
 @media(max-width:720px){.app{grid-template-columns:180px minmax(0,1fr)}.model-wrap label{display:none}.model-wrap select{max-width:170px}.messages{padding-left:18px;padding-right:18px}}
 @media(max-width:560px){.app,.app.sidebar-collapsed{position:relative;grid-template-columns:minmax(0,1fr)}.sidebar{display:flex;position:absolute;z-index:3;left:0;top:58px;bottom:0;width:min(240px,calc(100% - 48px));box-shadow:8px 0 24px rgba(0,0,0,.28)}.app.sidebar-collapsed .sidebar{visibility:hidden;pointer-events:none}.sidebar-backdrop{display:block;position:absolute;z-index:2;inset:58px 0 0 0;background:transparent}.app.sidebar-collapsed .sidebar-backdrop{display:none}.header{position:relative;z-index:4;padding:0 8px;gap:6px}.header-title{display:none}.model-wrap{min-width:0;flex:1;justify-content:flex-end}.model-wrap select{min-width:0;max-width:150px;width:100%}.messages{padding:16px 8px}.message{grid-template-columns:28px minmax(0,1fr);gap:8px}.avatar{width:28px;height:28px}.message-body,.message-text{min-width:0;max-width:100%}.message-text{overflow-wrap:anywhere}.message-text pre{max-width:100%}.composer-shell{padding-left:8px;padding-right:8px}}
 </style>
@@ -118,10 +118,25 @@ button:hover:not(:disabled){background:var(--remotehand-button-hover,#2a3542)}bu
       <div class="field"><label for="readAloudVoice">Read aloud voice</label><select id="readAloudVoice"><option value="">System default</option></select><small id="voiceStatus">Uses voices available to the RemoteHand WebView. Marielle prefers a likely female voice when one is available.</small></div>
       <div class="field"><label for="instructions">Additional instructions</label><textarea id="instructions" placeholder="Optional instructions layered on top of Marielle's identity."></textarea><small>Marielle's identity is built in and provider-independent. These optional instructions are stored encrypted in Vault.</small></div>
       <div class="field">
-        <div class="row"><label class="grow">Modules</label><button id="installModule" type="button">Install module…</button></div>
-        <div id="moduleList" class="module-list"></div>
-        <small>Modules run as separate backend processes and receive only the Marielle Module API permissions declared by their manifest. Newly installed modules start disabled.</small>
-        <div id="moduleStatus" class="module-status"></div>
+        <label>Modules</label>
+        <div class="module-manager">
+          <div class="module-manager-heading">
+            <div>
+              <strong>Installed add-ons</strong>
+              <span>Modules are disabled by default and only receive permissions declared in their manifest.</span>
+            </div>
+            <div class="module-manager-toolbar">
+              <button id="installModule" type="button">Install ZIP</button>
+              <button id="refreshModules" type="button">Refresh</button>
+            </div>
+          </div>
+          <div class="module-security-note">
+            <strong>Marielle Module API v1 security model</strong>
+            <span>Marielle validates manifests, permissions, compatibility, and IPC framing. Module executables run out of process through the Module Host.</span>
+          </div>
+          <div id="moduleList" class="module-list"></div>
+          <div id="moduleStatus" class="module-status"></div>
+        </div>
       </div>
     </div>
     <div class="modal-foot"><button id="settingsCancel">Cancel</button><button id="settingsSave" class="primary">Save settings</button></div>
@@ -397,38 +412,66 @@ async function send(){
 }
 function renderModules(){
   moduleList.innerHTML="";
-  if(!state.modules.length){const empty=document.createElement("div");empty.className="module-empty";empty.textContent="No modules installed.";moduleList.appendChild(empty);return}
+  if(!state.modules.length){
+    const empty=document.createElement("div");empty.className="module-empty";
+    const title=document.createElement("strong");title.textContent="No modules installed";
+    const detail=document.createElement("span");detail.textContent="Choose Install ZIP for a packaged Marielle add-on.";
+    empty.append(title,detail);moduleList.appendChild(empty);return;
+  }
   for(const item of state.modules){
-    const card=document.createElement("div");card.className="module-card";
-    const head=document.createElement("div");head.className="module-card-head";
-    const titleWrap=document.createElement("div");const title=document.createElement("div");title.className="module-card-title";title.textContent=item.name||item.id;
-    const meta=document.createElement("div");meta.className="module-card-meta";meta.textContent=(item.id||"")+" · v"+(item.version||"?")+" · Module API "+(item.apiVersion||"?")+(item.minMarielleVersion?" · Marielle ≥ "+item.minMarielleVersion:"");titleWrap.append(title,meta);
-    const badge=document.createElement("div");badge.className="module-card-meta";badge.textContent=item.enabled?"Enabled":"Disabled";head.append(titleWrap,badge);
-    const desc=document.createElement("div");desc.className="module-card-meta";desc.textContent=item.description||"";
-    const permissions=document.createElement("div");permissions.className="module-permissions";permissions.textContent="Permissions: "+((item.permissions&&item.permissions.length)?item.permissions.join(", "):"none");
+    const card=document.createElement("article");card.className="module-card";
+    const main=document.createElement("div");main.className="module-card-main";
+    const titleRow=document.createElement("div");titleRow.className="module-title-row";
+    const title=document.createElement("strong");title.className="module-card-title";title.textContent=item.name||item.id;
+    const badge=document.createElement("span");badge.className="module-status-pill"+(item.enabled?" enabled":"");badge.textContent=item.enabled?"Enabled":"Disabled";
+    titleRow.append(title,badge);
+    const meta=document.createElement("div");meta.className="module-card-meta";meta.textContent="v"+(item.version||"?")+" · "+(item.id||"")+" · API "+(item.apiVersion||"?")+(item.minMarielleVersion?" · Marielle ≥ "+item.minMarielleVersion:"");
+    const desc=document.createElement("p");desc.className="module-card-description";desc.textContent=item.description||"";
+    const permissions=document.createElement("div");permissions.className="module-permissions";
+    const permissionsLabel=document.createElement("strong");permissionsLabel.textContent="Permissions";
+    const capabilities=document.createElement("div");capabilities.className="module-capabilities";
+    const values=(item.permissions&&item.permissions.length)?item.permissions:["None"];
+    for(const permission of values){const chip=document.createElement("span");chip.textContent=permission;capabilities.appendChild(chip)}
+    permissions.append(permissionsLabel,capabilities);
+    main.append(titleRow,meta);if(item.description)main.append(desc);main.append(permissions);
+
     const actions=document.createElement("div");actions.className="module-actions";
     const toggle=document.createElement("button");toggle.type="button";toggle.textContent=item.enabled?"Disable":"Enable";toggle.onclick=()=>setModuleEnabled(item,!item.enabled);
-    const remove=document.createElement("button");remove.type="button";remove.className="danger";remove.textContent="Uninstall";remove.onclick=()=>uninstallModule(item);
-    actions.append(toggle,remove);card.append(head);if(item.description)card.append(desc);card.append(permissions,actions);moduleList.appendChild(card);
+    const remove=document.createElement("button");remove.type="button";remove.className="danger";remove.textContent="Remove";remove.disabled=!!item.enabled;remove.title=item.enabled?"Disable the module before removing it.":"Remove module";remove.onclick=()=>uninstallModule(item);
+    actions.append(toggle,remove);card.append(main,actions);moduleList.appendChild(card);
   }
 }
+async function refreshModules(){
+  const result=await request("module.list");
+  state.modules=result.modules||[];
+  renderModules();
+}
 async function installModule(){
-  moduleStatus.textContent="Choose a Marielle module package…";$("installModule").disabled=true;
-  try{const result=await request("module.install");if(result.opened===false){moduleStatus.textContent="";return}state.modules=result.modules||[];renderModules();moduleStatus.textContent="Module installed disabled. Review its permissions, then enable it when ready."}
-  catch(error){moduleStatus.textContent=String(error)}
-  finally{$("installModule").disabled=false}
+  moduleStatus.textContent="Choose a Marielle module package…";$("installModule").disabled=true;$("refreshModules").disabled=true;
+  try{
+    const result=await request("module.install");
+    if(result.opened===false){moduleStatus.textContent="";return}
+    await refreshModules();
+    moduleStatus.textContent="Module installed disabled. Review its permissions, then enable it when ready.";
+  }catch(error){moduleStatus.textContent=String(error)}
+  finally{$("installModule").disabled=false;$("refreshModules").disabled=false}
 }
 async function setModuleEnabled(item,enabled){
-  if(enabled){const permissions=(item.permissions||[]).join(", ")||"none";if(!confirm("Enable "+(item.name||item.id)+"?\n\nRequested permissions: "+permissions))return}
   moduleStatus.textContent=(enabled?"Enabling ":"Disabling ")+(item.name||item.id)+"…";
-  try{const result=await request("module.set_enabled",{id:item.id,enabled});state.modules=result.modules||[];renderModules();moduleStatus.textContent=(item.name||item.id)+(enabled?" enabled.":" disabled.")}
-  catch(error){moduleStatus.textContent=String(error)}
+  try{
+    await request("module.set_enabled",{id:item.id,enabled});
+    await refreshModules();
+    moduleStatus.textContent=(item.name||item.id)+(enabled?" enabled.":" disabled.");
+  }catch(error){moduleStatus.textContent=String(error)}
 }
 async function uninstallModule(item){
-  if(!confirm("Uninstall "+(item.name||item.id)+"?"))return;
-  moduleStatus.textContent="Uninstalling "+(item.name||item.id)+"…";
-  try{const result=await request("module.uninstall",{id:item.id});state.modules=result.modules||[];renderModules();moduleStatus.textContent="Module uninstalled."}
-  catch(error){moduleStatus.textContent=String(error)}
+  if(item.enabled){moduleStatus.textContent="Disable the module before removing it.";return}
+  moduleStatus.textContent="Removing "+(item.name||item.id)+"…";
+  try{
+    await request("module.uninstall",{id:item.id});
+    await refreshModules();
+    moduleStatus.textContent="Module removed.";
+  }catch(error){moduleStatus.textContent=String(error)}
 }
 async function saveSettings(){const result=await request("settings.set",{selectedModel:state.settings.selectedModel||"",userInstructions:state.userInstructions||"",sidebarCollapsed:!!state.settings.sidebarCollapsed,readAloudVoice:state.settings.readAloudVoice||""});state.settings=result.settings||state.settings;if(result.userInstructions!==undefined)state.userInstructions=result.userInstructions}
 function openSettings(){instructions.value=state.userInstructions||"";renderModules();moduleStatus.textContent="";settingsModel.value=state.settings.selectedModel||chooseModel(state.models,"");populateVoiceSelect();readAloudVoice.value=state.settings.readAloudVoice||"";$("apiKey").value="";$("keyStatus").textContent=state.apiKeyConfigured?"Gemini API key is stored in Vault.":"No Gemini API key is configured.";$("deleteKey").disabled=!state.apiKeyConfigured;settingsModal.hidden=false}
@@ -451,7 +494,7 @@ $("settingsCancel").onclick=closeSettings;
 $("settingsSave").onclick=commitSettings;
 $("saveKey").onclick=saveKey;
 $("deleteKey").onclick=deleteKey;
-$("installModule").onclick=installModule;
+$("installModule").onclick=installModule;$("refreshModules").onclick=async()=>{moduleStatus.textContent="Refreshing modules…";$("refreshModules").disabled=true;try{await refreshModules();moduleStatus.textContent=""}catch(error){moduleStatus.textContent=String(error)}finally{$("refreshModules").disabled=false}};
 $("attachButton").onclick=event=>{event.stopPropagation();attachMenu.hidden=!attachMenu.hidden};
 $("attachNew").onclick=attachNewFile;
 $("browseSaved").onclick=openAttachmentLibrary;
