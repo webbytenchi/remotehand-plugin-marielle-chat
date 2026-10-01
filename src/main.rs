@@ -2528,6 +2528,28 @@ mod tests {
         assert_eq!(manifest["version"], PLUGIN_VERSION);
         assert_eq!(manifest["id"], PLUGIN_ID);
         assert_eq!(manifest["apiVersion"], API_VERSION);
+        assert_eq!(modules::HOST_VERSION, PLUGIN_VERSION);
+    }
+
+    #[test]
+    fn provider_only_text_is_not_returned_to_panel() {
+        let conversation = Conversation {
+            version: 1,
+            id: "chat-test".to_string(),
+            title: "Test".to_string(),
+            created_at: 1,
+            updated_at: 1,
+            messages: vec![Message {
+                role: "user".to_string(),
+                text: "!example".to_string(),
+                provider_text: Some("hidden provider bootstrap".to_string()),
+                created_at: 1,
+                attachment_ids: Vec::new(),
+            }],
+        };
+        let value = conversation_for_ui(&conversation).expect("sanitize conversation");
+        assert_eq!(value["messages"][0]["text"], "!example");
+        assert!(value["messages"][0].get("providerText").is_none());
     }
 
     #[test]
