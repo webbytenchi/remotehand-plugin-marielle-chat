@@ -1,4 +1,4 @@
-use base64::{engine::general_purpose::STANDARD_NO_PAD, Engine as _};
+use base64::{engine::general_purpose::{STANDARD, STANDARD_NO_PAD}, Engine as _};
 use reqwest::blocking::{Client, Response};
 use reqwest::header::{HeaderMap, HeaderValue, CONTENT_TYPE};
 use serde::{Deserialize, Serialize};
@@ -477,7 +477,6 @@ fn attachment_mime_type(path: &Path) -> Result<&'static str, String> {
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",
         "webp" => "image/webp",
-        "bmp" => "image/bmp",
         "pdf" => "application/pdf",
         "json" => "application/json",
         "html" | "htm" => "text/html",
@@ -652,7 +651,8 @@ fn pick_attachment<R: Read, W: Write>(
         "file.open",
         json!({
             "filters":[
-                {"name":"Supported files","extensions":["png","jpg","jpeg","webp","bmp","pdf","txt","md","json","csv","html","css","xml","rtf","js","ts","tsx","jsx","py","rs","java","c","cpp","h","hpp","cs","go","rb","php","sh","ps1","toml","yaml","yml","sql"]},
+                {"name":"Images and PDF","extensions":["png","jpg","jpeg","webp","pdf"]},
+                {"name":"Text and code","extensions":["txt","md","json","csv","html","css","xml","rtf","js","ts","tsx","jsx","py","rs","java","c","cpp","h","hpp","cs","go","rb","php","sh","ps1","toml","yaml","yml","sql"]},
                 {"name":"All files","extensions":["*"]}
             ]
         }),
@@ -687,12 +687,12 @@ fn delete_attachment_blob<R: Read, W: Write>(
     Ok(result.get("deleted").and_then(Value::as_bool).unwrap_or(false))
 }
 
-fn read_attachment_data<R: Read, W: Write>(
+fn read_attachment_bytes<R: Read, W: Write>(
     reader: &mut R,
     writer: &mut W,
     next: &mut u64,
     attachment: &Attachment,
-) -> Result<String, String> {
+) -> Result<Vec<u8>, String> {
     validate_attachment(attachment)?;
     let info = call_host(
         reader,
@@ -732,7 +732,7 @@ fn read_attachment_data<R: Read, W: Write>(
                 .map_err(|_| "host returned invalid Vault blob encoding".to_string())?,
         );
     }
-    Ok(STANDARD_NO_PAD.encode(bytes))
+    Ok(bytes)
 }
 
 
@@ -1144,11 +1144,11 @@ fn gemini_contents<R: Read, W: Write>(
                 .iter()
                 .find(|item| &item.id == id)
                 .ok_or_else(|| format!("saved attachment was not found: {id}"))?;
-            let data = read_attachment_data(reader, writer, next, attachment)?;
+            let bytes = read_attachment_bytes(reader, writer, next, attachment)?;
             parts.push(json!({
                 "inlineData":{
                     "mimeType":attachment.media_type,
-                    "data":data
+                    "data":STANDARD.encode(bytes)
                 }
             }));
         }
@@ -1348,11 +1348,11 @@ fn dispatch<R: Read, W: Write>(
             if !attachment.media_type.starts_with("image/") || attachment.size > 2 * 1024 * 1024 {
                 return Ok(json!({"preview":null}));
             }
-            let data = read_attachment_data(reader, writer, next, attachment)?;
+            let bytes = read_attachment_bytes(reader, writer, next, attachment)?;
             Ok(json!({
                 "preview":{
                     "mediaType":attachment.media_type,
-                    "data":data
+                    "data":STANDARD.encode(bytes)
                 }
             }))
         }
