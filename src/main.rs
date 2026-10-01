@@ -1235,7 +1235,9 @@ fn list_gemini_models(api_key: &str) -> Result<Vec<Value>, String> {
             }
             Some(json!({
                 "id":name,
-                "displayName":model.get("displayName").and_then(Value::as_str).unwrap_or(name)
+                "displayName":model.get("displayName").and_then(Value::as_str).unwrap_or(name),
+                "inputTokenLimit":model.get("inputTokenLimit").and_then(Value::as_u64).unwrap_or(0),
+                "outputTokenLimit":model.get("outputTokenLimit").and_then(Value::as_u64).unwrap_or(0)
             }))
         })
         .collect::<Vec<_>>();
@@ -1284,6 +1286,46 @@ fn gemini_contents<R: Read, W: Write>(
         }));
     }
     Ok(Value::Array(contents))
+}
+
+fn count_gemini_input_tokens<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    api_key: &str,
+    model: &str,
+    system_prompt: &str,
+    conversation: &Conversation,
+) -> Result<u64, String> {
+    if !valid_model_id(model) {
+        return Err("select a valid Gemini model first".to_string());
+    }
+    if conversation.messages.is_empty() {
+        return Ok(0);
+    }
+    let generate_request = json!({
+        "systemInstruction":{"parts":[{"text":system_prompt}]},
+        "contents":gemini_contents(reader, writer, next, conversation)?
+    });
+    let url = format!(
+        "https://generativelanguage.googleapis.com/v1beta/models/{model}:countTokens"
+    );
+    let response = gemini_client()?
+        .post(url)
+        .headers(gemini_headers(api_key)?)
+        .json(&json!({"generateContentRequest":generate_request}))
+        .send()
+        .map_err(|e| format!("Gemini token count request failed: {e}"))?;
+    if !response.status().is_success() {
+        return Err(response_error(response));
+    }
+    let value: Value = response
+        .json()
+        .map_err(|e| format!("invalid Gemini token count response: {e}"))?;
+    value
+        .get("totalTokens")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| "Gemini token count response did not include totalTokens".to_string())
 }
 
 fn stream_gemini<R: Read, W: Write>(
@@ -1564,6 +1606,34 @@ fn dispatch<R: Read, W: Write>(
             let deleted =
                 delete_document(reader, writer, next, &conversation_key(&params.conversation_id))?;
             Ok(json!({"deleted":deleted}))
+        }
+        "chat.context_usage" => {
+            request_vault_access(reader, writer, next)?;
+            let params: ConversationIdParams =
+                parse_params(&request.params, "chat.context_usage")?;
+            let settings = load_settings(reader, writer, next)?;
+            if settings.selected_model.is_empty() {
+                return Err("select a Gemini model first".to_string());
+            }
+            let private = load_private_settings(reader, writer, next)?;
+            let api_key = get_secret(reader, writer, next, GEMINI_API_KEY)?
+                .ok_or_else(|| "configure a Gemini API key first".to_string())?;
+            let conversation =
+                load_conversation(reader, writer, next, &params.conversation_id)?;
+            let input_tokens = count_gemini_input_tokens(
+                reader,
+                writer,
+                next,
+                &api_key,
+                &settings.selected_model,
+                &effective_system_prompt(&private),
+                &conversation,
+            )?;
+            Ok(json!({
+                "conversationId":conversation.id,
+                "model":settings.selected_model,
+                "inputTokens":input_tokens
+            }))
         }
         "chat.send" => {
             request_vault_access(reader, writer, next)?;
