@@ -2,6 +2,28 @@
 
 All notable changes to RemoteHand Marielle Chat are documented here.
 
+## `0.2.0` - Unreleased
+
+### Added
+
+- Marielle Modules backend host foundation with Module API v1.
+- Versioned ZIP module installation from Marielle Chat Settings.
+- Module manifest validation, compatibility checks, permission allowlist, enable/disable, and uninstall.
+- Separate-process framed JSON IPC with size limits and per-hook timeout.
+- Provider-only outgoing-message transformation while preserving the original visible user message.
+- Provider-response interception and hidden continuation loop for backend tool workflows.
+- Permission-gated typed module jobs for shell execution, local date/time, HTTP GET, and module-scoped Vault memory.
+- Module settings UI with permission review before enabling.
+- Persistent module storage under RemoteHand data rather than inside the replaceable Marielle plugin directory.
+- v0.2.0 Module API specification in `docs/V0.2.0-SPEC.md`.
+
+### Security
+
+- Unknown module permissions, unsafe package paths, symbolic links, oversized packages, invalid manifests, incompatible API versions, and unsupported minimum Marielle versions are rejected.
+- Modules do not receive Gemini credentials or RemoteHand Vault passphrase/master/session keys.
+- Provider-only transformed content is removed before conversations are returned to the panel.
+- Hidden provider/tool responses are buffered so control traffic is not streamed into the visible transcript.
+
 ## `0.1.0` - 2026-10-01
 
 ### Added
