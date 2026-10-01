@@ -23,7 +23,8 @@
     "storage.plugin",
     "vault.blobs.read",
     "vault.blobs.write",
-    "files.open"
+    "files.open",
+    "clipboard.write"
   ],
   "contributes": {
     "sidebar": [
