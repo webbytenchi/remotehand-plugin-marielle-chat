@@ -24,7 +24,8 @@
     "vault.blobs.read",
     "vault.blobs.write",
     "files.open",
-    "clipboard.write"
+    "clipboard.write",
+    "links.open"
   ],
   "contributes": {
     "sidebar": [
