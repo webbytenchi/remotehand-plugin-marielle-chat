@@ -460,6 +460,79 @@ async function addDroppedPath(path){
   if(state.pendingAttachmentIds.length>=5)return;
   const result=await request("attachment.add_path",{path});const item=result.attachment;if(item){state.attachments=[item,...state.attachments.filter(existing=>existing.id!==item.id)];addPendingAttachment(item.id)}
 }
+function clipboardFallbackName(file,index){
+  const name=(file&&file.name||"").trim();
+  if(name)return name;
+  const type=(file&&file.type||"").toLowerCase();
+  const extension=type==="image/png"?".png":type==="image/jpeg"?".jpg":type==="image/webp"?".webp":type==="application/pdf"?".pdf":".bin";
+  return "pasted-"+Date.now()+"-"+(index+1)+extension;
+}
+function bytesToBase64(bytes){
+  let binary="";
+  const step=0x8000;
+  for(let offset=0;offset<bytes.length;offset+=step){
+    const slice=bytes.subarray(offset,Math.min(offset+step,bytes.length));
+    binary+=String.fromCharCode(...slice);
+  }
+  return btoa(binary);
+}
+async function uploadClipboardFile(file,index){
+  const name=clipboardFallbackName(file,index),mediaType=(file.type||"").trim(),size=Number(file.size)||0;
+  const begin=await request("attachment.upload_begin",{name,mediaType,size});
+  const uploadState={id:begin.id,name:begin.name,mediaType:begin.mediaType,size:begin.size,blobKey:begin.blobKey,uploadId:begin.uploadId};
+  try{
+    const chunkSize=Math.max(1,Number(begin.chunkSize)||1024*1024);
+    let chunkIndex=0;
+    for(let offset=0;offset<size;offset+=chunkSize){
+      const buffer=await file.slice(offset,Math.min(offset+chunkSize,size)).arrayBuffer();
+      await request("attachment.upload_write",{id:begin.id,blobKey:begin.blobKey,uploadId:begin.uploadId,index:chunkIndex,data:bytesToBase64(new Uint8Array(buffer))});
+      chunkIndex++;
+    }
+    const committed=await request("attachment.upload_commit",uploadState);
+    return committed.attachment||null;
+  }catch(error){
+    try{await request("attachment.upload_abort",uploadState)}catch(ignore){}
+    throw error;
+  }
+}
+async function pasteComposerAttachments(event){
+  const clipboard=event.clipboardData;
+  if(!clipboard||state.sending)return;
+  const files=[];
+  if(clipboard.files&&clipboard.files.length){
+    for(const file of clipboard.files)files.push(file);
+  }else if(clipboard.items){
+    for(const entry of clipboard.items){
+      if(entry.kind!=="file")continue;
+      const file=entry.getAsFile();
+      if(file)files.push(file);
+    }
+  }
+  if(!files.length)return;
+  event.preventDefault();
+  const remaining=5-state.pendingAttachmentIds.length;
+  if(remaining<=0){setStatus("A message can include up to 5 attachments.");return}
+  const selected=files.slice(0,remaining);
+  const existingBytes=state.pendingAttachmentIds.map(attachmentById).filter(Boolean).reduce((sum,item)=>sum+(Number(item.size)||0),0);
+  const pastedBytes=selected.reduce((sum,file)=>sum+(Number(file.size)||0),0);
+  const tooLarge=selected.find(file=>(Number(file.size)||0)>20*1024*1024);
+  if(tooLarge){setStatus("Each attachment can be up to 20 MiB.");return}
+  if(existingBytes+pastedBytes>40*1024*1024){setStatus("Attachments can total up to 40 MiB per message.");return}
+  setStatus("Pasting attachment"+(selected.length===1?"":"s")+"…");
+  try{
+    const added=[];
+    for(let index=0;index<selected.length;index++){
+      const item=await uploadClipboardFile(selected[index],index);
+      if(item)added.push(item);
+    }
+    for(const item of added)state.attachments=[item,...state.attachments.filter(existing=>existing.id!==item.id)];
+    for(const item of added){if(!state.pendingAttachmentIds.includes(item.id)&&state.pendingAttachmentIds.length<5)state.pendingAttachmentIds.push(item.id)}
+    renderPendingAttachments();
+    for(const item of added){if(item.mediaType&&item.mediaType.startsWith("image/"))getAttachmentPreview(item.id)}
+    if(files.length>selected.length)setStatus("Attached "+selected.length+" file(s); a message can include up to 5 attachments.");
+    else setStatus("");
+  }catch(error){setStatus(String(error))}
+}
 function openAttachmentLibrary(){
   attachMenu.hidden=true;librarySelection=new Set(state.pendingAttachmentIds);attachmentSearch.value="";libraryStatus.textContent="";attachmentsModal.hidden=false;renderLibrary();loadLibraryPreviews();
 }
@@ -613,6 +686,7 @@ attachmentsModal.addEventListener("mousedown",event=>{if(event.target===attachme
 document.addEventListener("click",event=>{if(!event.target.closest(".attach-wrap"))attachMenu.hidden=true});
 readAloudVoice.onchange=()=>{const voices=availableVoices(),voice=voices.find(item=>item.name===readAloudVoice.value)||preferredVoice(voices);voiceStatus.textContent=voice?"Current voice: "+voice.name+(voice.lang?" ("+voice.lang+")":""):"System default voice"};
 composer.addEventListener("input",resizeComposer);
+composer.addEventListener("paste",pasteComposerAttachments);
 composer.addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.shiftKey){event.preventDefault();send()}});
 sendButton.onclick=send;
 document.addEventListener("keydown",event=>{if(event.key==="Escape"){attachMenu.hidden=true;if(!previewModal.hidden)closeImagePreview();else if(!attachmentsModal.hidden)closeAttachmentLibrary();else if(!settingsModal.hidden)closeSettings()}});
