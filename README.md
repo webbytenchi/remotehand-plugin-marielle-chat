@@ -31,6 +31,7 @@ The first provider is Gemini, but Marielle's identity is deliberately independen
 - Ctrl+V / Paste attachment intake for screenshots, clipboard images, and copied files, using the same encrypted attachment pipeline
 - Markdown and code rendering
 - icon-only whole-reply and code-block copy actions
+- sticky Copy code control for long code blocks so the action remains reachable while scrolling within the conversation
 - opt-in Debug mode with encrypted provider/module traces and large plain-text Copy trace export
 - Read aloud for Marielle replies using WebView/browser speech synthesis
 - female-preferred automatic voice selection plus a persisted Read aloud voice selector in Settings
@@ -50,7 +51,7 @@ The first provider is Gemini, but Marielle's identity is deliberately independen
 - RemoteHand theme integration
 - Vault lock redaction
 - Marielle Modules backend host with install/enable/disable/remove flow, permission review, separate-process framed IPC, provider-message transforms, response interception, hidden continuation loops, typed jobs, module memory/history, safe activity indication, and per-reply module/timing metadata
-- compact Marielle **M** mark used consistently in the sidebar and assistant avatar
+- compact Marielle **M** mark for assistant message avatars, with a chat-bubble icon for the RemoteHand sidebar contribution
 
 ## Architecture
 
