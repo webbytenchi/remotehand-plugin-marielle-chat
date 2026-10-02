@@ -6,13 +6,13 @@ Repository: `webbytenchi/remotehand-plugin-marielle-chat`
 
 ## Status
 
-**v0.1.0 is the current public release. v0.2.0 is under active development on `emma/marielle-v0.2.0-modules`.**
+**v0.2.0 is the current release target. It adds Marielle Modules while keeping RemoteHand Plugin API v1.**
 
 The v0.2.0 milestone introduces **Marielle Modules**: permission-gated backend modules that can extend the provider workflow without adding module-specific behavior to the public Marielle Chat core.
 
 The first provider is Gemini, but Marielle's identity is deliberately independent from Gemini so additional providers can be added later without redefining Marielle.
 
-## v0.1.0 scope
+## v0.2.0 scope
 
 - provider-independent built-in Marielle identity
 - default user instructions: “Be a warm and helpful companion.”
@@ -28,8 +28,10 @@ The first provider is Gemini, but Marielle's identity is deliberately independen
 - image/PDF/common text and code attachments
 - saved attachment browsing and reuse
 - native drag-and-drop attachment intake
+- Ctrl+V / Paste attachment intake for screenshots, clipboard images, and copied files, using the same encrypted attachment pipeline
 - Markdown and code rendering
 - icon-only whole-reply and code-block copy actions
+- opt-in Debug mode with encrypted provider/module traces and large plain-text Copy trace export
 - Read aloud for Marielle replies using WebView/browser speech synthesis
 - female-preferred automatic voice selection plus a persisted Read aloud voice selector in Settings
 - unified side-by-side attachment tiles in user messages: image thumbnails for images, file/extension icons for non-images
@@ -47,6 +49,8 @@ The first provider is Gemini, but Marielle's identity is deliberately independen
 - chat typography inherits RemoteHand's configured Interface font and size; code remains monospace
 - RemoteHand theme integration
 - Vault lock redaction
+- Marielle Modules backend host with install/enable/disable/remove flow, permission review, separate-process framed IPC, provider-message transforms, response interception, hidden continuation loops, typed jobs, module memory/history, safe activity indication, and per-reply module/timing metadata
+- compact Marielle **M** mark used consistently in the sidebar and assistant avatar
 
 ## Architecture
 
@@ -85,7 +89,7 @@ Only non-secret preferences such as the selected Gemini model are stored through
 
 ## RemoteHand permissions
 
-v0.1.0 declares:
+v0.2.0 declares:
 
 - `network.connect`
 - `vault.secrets.read`
@@ -122,13 +126,13 @@ dist\SHA256SUMS.txt
 
 See [docs/V0.1.0-SPEC.md](docs/V0.1.0-SPEC.md) for the released v0.1.0 implementation boundary and privacy/storage model.
 
-See [docs/V0.2.0-SPEC.md](docs/V0.2.0-SPEC.md) for the active Marielle Modules / Module API v1 design.
+See [docs/V0.2.0-SPEC.md](docs/V0.2.0-SPEC.md) for the released Marielle Modules / Module API v1 design and current limitations.
 
-## v0.1.0 attachment behavior
+## Attachment behavior
 
 Marielle Chat stores selected files encrypted in RemoteHand Vault and keeps a reusable saved-attachment library. Messages reference saved attachment IDs, so attaching the same saved file again does not duplicate the stored file bytes.
 
-For Gemini requests, attachment bytes are read from Vault and sent inline with the request. v0.1.0 does not depend on Gemini Files API persistence, so the durable copy remains the encrypted local Vault blob.
+For Gemini requests, attachment bytes are read from Vault and sent inline with the request. v0.2.0 does not depend on Gemini Files API persistence, so the durable copy remains the encrypted local Vault blob.
 
 Current first-pass attachment scope:
 
@@ -150,3 +154,10 @@ After the core chat experience is stable:
 - conversation rename/export features
 - stop-generation/cancellation
 
+
+## Compatibility
+
+- Requires RemoteHand **v1.3.3 or newer** for the full v0.2.0 feature set.
+- Uses RemoteHand Plugin API **v1**.
+- Marielle Module API is **v1**.
+- Native Marielle Modules are trusted executables, not an OS sandbox; only install modules you trust.
