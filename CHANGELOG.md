@@ -20,12 +20,13 @@ All notable changes to RemoteHand Marielle Chat are documented here.
 - Opt-in Debug mode with encrypted per-reply provider/module traces and a clickable Module Trace modal for tool arguments, results, hidden continuations, and per-step timings.
 - Module Trace modal includes a Copy trace action for exporting the complete trace to the clipboard.
 - Composer clipboard paste for screenshots/images and copied files; pasted items enter the existing encrypted attachment pipeline without auto-sending or pasting file paths.
-- Restored Marielle's compact **M** mark for the RemoteHand sidebar and assistant message avatar.
+- Restored Marielle's compact **M** mark for assistant message avatars while keeping the RemoteHand sidebar contribution as a chat-bubble icon.
 - Persistent module storage under RemoteHand data rather than inside the replaceable Marielle plugin directory.
 - v0.2.0 Module API specification in `docs/V0.2.0-SPEC.md`.
 
 ### Improved
 
+- Long code blocks keep their Copy code control reachable while scrolling, with the sticky control bounded inside the code block chrome.
 - Module Trace layout keeps its header and footer fixed while only the trace body scrolls.
 - Clipboard export accepts traces up to 4 MiB on the Marielle side, matching RemoteHand v1.3.3's generic plugin clipboard limit.
 
