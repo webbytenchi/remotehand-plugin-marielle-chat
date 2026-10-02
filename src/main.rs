@@ -742,8 +742,9 @@ fn write_pasted_attachment_chunk<R: Read, W: Write>(
     if params.data.len() > 6 * 1024 * 1024 {
         return Err("pasted attachment chunk is too large".to_string());
     }
-    STANDARD_NO_PAD
+    let decoded = STANDARD
         .decode(&params.data)
+        .or_else(|_| STANDARD_NO_PAD.decode(&params.data))
         .map_err(|_| "pasted attachment chunk is not valid base64".to_string())?;
     call_host(
         reader,
@@ -754,7 +755,7 @@ fn write_pasted_attachment_chunk<R: Read, W: Write>(
             "key":params.blob_key,
             "uploadId":params.upload_id,
             "index":params.index,
-            "data":params.data
+            "data":STANDARD_NO_PAD.encode(decoded)
         }),
     )?;
     Ok(())
@@ -3120,6 +3121,18 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pasted_attachment_base64_accepts_browser_padding() {
+        let padded = STANDARD.encode(b"hello");
+        assert!(padded.ends_with('='));
+        let decoded = STANDARD
+            .decode(&padded)
+            .or_else(|_| STANDARD_NO_PAD.decode(&padded))
+            .unwrap();
+        assert_eq!(decoded, b"hello");
+        assert_eq!(STANDARD_NO_PAD.encode(decoded), "aGVsbG8");
+    }
 
     #[test]
     fn pasted_attachment_media_type_uses_existing_supported_types() {
