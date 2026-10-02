@@ -2,7 +2,7 @@
 
 All notable changes to RemoteHand Marielle Chat are documented here.
 
-## `0.2.0` - Unreleased
+## `0.2.0` - 2026-10-02
 
 ### Added
 
@@ -19,8 +19,15 @@ All notable changes to RemoteHand Marielle Chat are documented here.
 - Persistent reply timing metadata: muted total response time beside reply actions, plus cumulative per-module elapsed time in module-usage tooltips.
 - Opt-in Debug mode with encrypted per-reply provider/module traces and a clickable Module Trace modal for tool arguments, results, hidden continuations, and per-step timings.
 - Module Trace modal includes a Copy trace action for exporting the complete trace to the clipboard.
+- Composer clipboard paste for screenshots/images and copied files; pasted items enter the existing encrypted attachment pipeline without auto-sending or pasting file paths.
+- Restored Marielle's compact **M** mark for the RemoteHand sidebar and assistant message avatar.
 - Persistent module storage under RemoteHand data rather than inside the replaceable Marielle plugin directory.
 - v0.2.0 Module API specification in `docs/V0.2.0-SPEC.md`.
+
+### Improved
+
+- Module Trace layout keeps its header and footer fixed while only the trace body scrolls.
+- Clipboard export accepts traces up to 4 MiB on the Marielle side, matching RemoteHand v1.3.3's generic plugin clipboard limit.
 
 ### Security
 
@@ -28,6 +35,18 @@ All notable changes to RemoteHand Marielle Chat are documented here.
 - Modules do not receive Gemini credentials or RemoteHand Vault passphrase/master/session keys.
 - Provider-only transformed content is removed before conversations are returned to the panel.
 - Hidden provider/tool responses are buffered so control traffic is not streamed into the visible transcript.
+
+### Compatibility
+
+- Requires RemoteHand **v1.3.3 or newer** for the full v0.2.0 experience, including large Module Trace clipboard exports.
+- Uses RemoteHand Plugin API **v1**; the API version is unchanged.
+- Existing v0.1.0 conversations and attachment-library data remain compatible.
+
+### Verification
+
+- Rust test suite passed with **30 tests and 0 failures** on the completed v0.2.0 feature branch.
+- Windows release packaging completed successfully after the final clipboard-paste fix.
+- Manual acceptance covered Module installation/use, hidden tool traffic, persistent memory/history, shell jobs, environment discovery, debug traces, large Copy trace, and screenshot paste into the composer.
 
 ## `0.1.0` - 2026-10-01
 
