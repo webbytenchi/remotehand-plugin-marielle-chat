@@ -17,6 +17,7 @@ const PLUGIN_ID: &str = "remotehand.marielle-chat";
 const PLUGIN_VERSION: &str = "0.2.0";
 const API_VERSION: u32 = 1;
 const MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
+const MAX_CLIPBOARD_TEXT_BYTES: usize = 4 * 1024 * 1024;
 const GEMINI_API_KEY: &str = "providers/gemini/api-key";
 const SETTINGS_KEY: &str = "settings-v1";
 const MODULE_SETTINGS_KEY: &str = "modules-v1";
@@ -2481,8 +2482,8 @@ fn dispatch<R: Read, W: Write>(
         }
         "clipboard.copy" => {
             let params: ClipboardParams = parse_params(&request.params, "clipboard.copy")?;
-            if params.text.len() > 64 * 1024 {
-                return Err("copy text exceeds 64 KiB".to_string());
+            if params.text.len() > MAX_CLIPBOARD_TEXT_BYTES {
+                return Err("copy text exceeds 4 MiB".to_string());
             }
             call_host(
                 reader,
