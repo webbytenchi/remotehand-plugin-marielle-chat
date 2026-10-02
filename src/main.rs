@@ -289,6 +289,35 @@ struct AttachmentPathParams {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct AttachmentUploadBeginParams {
+    name: String,
+    media_type: String,
+    size: u64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AttachmentUploadWriteParams {
+    id: String,
+    blob_key: String,
+    upload_id: String,
+    index: u32,
+    data: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AttachmentUploadCommitParams {
+    id: String,
+    name: String,
+    media_type: String,
+    size: u64,
+    blob_key: String,
+    upload_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct AttachmentPickParams {
     #[serde(default)]
     max_count: usize,
@@ -596,6 +625,29 @@ fn attachment_mime_type(path: &Path) -> Result<&'static str, String> {
     Ok(mime)
 }
 
+fn attachment_mime_type_for_name(name: &str) -> Result<&'static str, String> {
+    if name.trim().is_empty() || name.len() > 255 {
+        return Err("attachment filename is invalid".to_string());
+    }
+    attachment_mime_type(Path::new(name))
+}
+
+fn normalize_pasted_media_type(name: &str, supplied: &str) -> Result<String, String> {
+    let expected = attachment_mime_type_for_name(name)?;
+    let supplied = supplied.trim();
+    if supplied.is_empty() || supplied == "application/octet-stream" {
+        return Ok(expected.to_string());
+    }
+    if supplied.eq_ignore_ascii_case(expected) {
+        return Ok(expected.to_string());
+    }
+    // Browsers commonly report generic text types for source/code files.
+    if expected == "text/plain" && supplied.starts_with("text/") {
+        return Ok(expected.to_string());
+    }
+    Err("pasted attachment media type does not match its filename".to_string())
+}
+
 fn validate_attachment(attachment: &Attachment) -> Result<(), String> {
     if attachment.id.is_empty()
         || attachment.id.len() > 128
@@ -619,6 +671,124 @@ fn validate_attachment(attachment: &Attachment) -> Result<(), String> {
         return Err("attachment blob key is invalid".to_string());
     }
     Ok(())
+}
+
+fn begin_pasted_attachment_upload<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    params: &AttachmentUploadBeginParams,
+) -> Result<Value, String> {
+    request_vault_access(reader, writer, next)?;
+    if params.size == 0 {
+        return Err("attachment is empty".to_string());
+    }
+    if params.size > MAX_ATTACHMENT_BYTES {
+        return Err(format!(
+            "attachment exceeds the current {} MiB Marielle limit",
+            MAX_ATTACHMENT_BYTES / 1024 / 1024
+        ));
+    }
+    let media_type = normalize_pasted_media_type(&params.name, &params.media_type)?;
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let id = format!("att-{}-{nonce}", std::process::id());
+    let blob_key = format!("attachment/{id}");
+    let begin = call_host(
+        reader,
+        writer,
+        next,
+        "vault.blob.begin",
+        json!({"key":blob_key,"size":params.size}),
+    )?;
+    let upload_id = begin
+        .get("uploadId")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "host did not return a Vault blob upload id".to_string())?;
+    let chunk_size = begin
+        .get("chunkSize")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| "host did not return a Vault blob chunk size".to_string())?;
+    if chunk_size == 0 || chunk_size > 4 * 1024 * 1024 {
+        return Err("host returned an invalid Vault blob chunk size".to_string());
+    }
+    Ok(json!({
+        "id":id,
+        "name":params.name,
+        "mediaType":media_type,
+        "size":params.size,
+        "blobKey":blob_key,
+        "uploadId":upload_id,
+        "chunkSize":chunk_size
+    }))
+}
+
+fn write_pasted_attachment_chunk<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    params: &AttachmentUploadWriteParams,
+) -> Result<(), String> {
+    if params.id.is_empty()
+        || params.blob_key != format!("attachment/{}", params.id)
+        || params.upload_id.trim().is_empty()
+        || params.data.is_empty()
+    {
+        return Err("pasted attachment upload state is invalid".to_string());
+    }
+    // Keep each UI-to-plugin request safely below the 16 MiB plugin frame.
+    if params.data.len() > 6 * 1024 * 1024 {
+        return Err("pasted attachment chunk is too large".to_string());
+    }
+    STANDARD_NO_PAD
+        .decode(&params.data)
+        .map_err(|_| "pasted attachment chunk is not valid base64".to_string())?;
+    call_host(
+        reader,
+        writer,
+        next,
+        "vault.blob.write",
+        json!({
+            "key":params.blob_key,
+            "uploadId":params.upload_id,
+            "index":params.index,
+            "data":params.data
+        }),
+    )?;
+    Ok(())
+}
+
+fn commit_pasted_attachment_upload<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    params: &AttachmentUploadCommitParams,
+) -> Result<Attachment, String> {
+    let media_type = normalize_pasted_media_type(&params.name, &params.media_type)?;
+    let attachment = Attachment {
+        id: params.id.clone(),
+        name: params.name.clone(),
+        media_type,
+        size: params.size,
+        blob_key: params.blob_key.clone(),
+        created_at: now_ms(),
+    };
+    validate_attachment(&attachment)?;
+    if attachment.blob_key != format!("attachment/{}", attachment.id)
+        || params.upload_id.trim().is_empty()
+    {
+        return Err("pasted attachment upload state is invalid".to_string());
+    }
+    call_host(
+        reader,
+        writer,
+        next,
+        "vault.blob.commit",
+        json!({"key":attachment.blob_key,"uploadId":params.upload_id}),
+    )?;
+    add_library_attachment(reader, writer, next, attachment)
 }
 
 fn upload_attachment_from_path<R: Read, W: Write>(
@@ -2438,6 +2608,40 @@ fn dispatch<R: Read, W: Write>(
             let attachment = add_library_attachment(reader, writer, next, attachment)?;
             Ok(json!({"attachment":attachment}))
         }
+        "attachment.upload_begin" => {
+            let params: AttachmentUploadBeginParams =
+                parse_params(&request.params, "attachment.upload_begin")?;
+            begin_pasted_attachment_upload(reader, writer, next, &params)
+        }
+        "attachment.upload_write" => {
+            let params: AttachmentUploadWriteParams =
+                parse_params(&request.params, "attachment.upload_write")?;
+            write_pasted_attachment_chunk(reader, writer, next, &params)?;
+            Ok(json!({"written":true}))
+        }
+        "attachment.upload_commit" => {
+            let params: AttachmentUploadCommitParams =
+                parse_params(&request.params, "attachment.upload_commit")?;
+            let attachment = commit_pasted_attachment_upload(reader, writer, next, &params)?;
+            Ok(json!({"attachment":attachment}))
+        }
+        "attachment.upload_abort" => {
+            let params: AttachmentUploadCommitParams =
+                parse_params(&request.params, "attachment.upload_abort")?;
+            if params.blob_key != format!("attachment/{}", params.id)
+                || params.upload_id.trim().is_empty()
+            {
+                return Err("pasted attachment upload state is invalid".to_string());
+            }
+            let _ = call_host(
+                reader,
+                writer,
+                next,
+                "vault.blob.abort",
+                json!({"key":params.blob_key,"uploadId":params.upload_id}),
+            )?;
+            Ok(json!({"aborted":true}))
+        }
         "attachment.preview" => {
             request_vault_access(reader, writer, next)?;
             let params: AttachmentIdParams =
@@ -2916,6 +3120,24 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pasted_attachment_media_type_uses_existing_supported_types() {
+        assert_eq!(
+            normalize_pasted_media_type("shot.png", "image/png").unwrap(),
+            "image/png"
+        );
+        assert_eq!(
+            normalize_pasted_media_type("notes.md", "text/markdown").unwrap(),
+            "text/plain"
+        );
+        assert_eq!(
+            normalize_pasted_media_type("report.pdf", "").unwrap(),
+            "application/pdf"
+        );
+        assert!(normalize_pasted_media_type("archive.zip", "application/zip").is_err());
+        assert!(normalize_pasted_media_type("shot.png", "image/jpeg").is_err());
+    }
 
     #[test]
     fn runtime_version_matches_manifest() {
