@@ -12,7 +12,7 @@ use std::time::Duration;
 use zip::ZipArchive;
 
 pub const MODULE_API_VERSION: u32 = 1;
-pub const HOST_VERSION: &str = "0.2.0";
+pub const HOST_VERSION: &str = "0.2.1";
 pub const MAX_MODULE_FRAME_BYTES: usize = 1024 * 1024;
 pub const MAX_MODULE_HOOK_TEXT_CHARS: usize = 400_000;
 pub const MAX_TOOL_ITERATIONS: usize = 8;
