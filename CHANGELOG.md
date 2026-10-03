@@ -2,6 +2,19 @@
 
 All notable changes to RemoteHand Marielle Chat are documented here.
 
+## `0.2.1` - 2026-10-03
+
+### Fixed
+
+- User-authored message text now aligns consistently to the right, including long wrapped messages, matching the existing right-side user avatar and label layout.
+
+### Compatibility
+
+- Requires RemoteHand **v1.3.3 or newer**.
+- Uses RemoteHand Plugin API **v1**; the API version is unchanged.
+- Marielle Module API remains **v1**.
+
+
 ## `0.2.0` - 2026-10-02
 
 ### Added

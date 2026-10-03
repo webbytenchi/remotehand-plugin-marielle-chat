@@ -6,13 +6,13 @@ Repository: `webbytenchi/remotehand-plugin-marielle-chat`
 
 ## Status
 
-**v0.2.0 is the current release target. It adds Marielle Modules while keeping RemoteHand Plugin API v1.**
+**v0.2.1 is the current release target. It keeps the Marielle Modules architecture from v0.2.0 and includes a user-message alignment fix while keeping RemoteHand Plugin API v1.**
 
 The v0.2.0 milestone introduces **Marielle Modules**: permission-gated backend modules that can extend the provider workflow without adding module-specific behavior to the public Marielle Chat core.
 
 The first provider is Gemini, but Marielle's identity is deliberately independent from Gemini so additional providers can be added later without redefining Marielle.
 
-## v0.2.0 scope
+## Current scope
 
 - provider-independent built-in Marielle identity
 - default user instructions: “Be a warm and helpful companion.”
@@ -90,7 +90,7 @@ Only non-secret preferences such as the selected Gemini model are stored through
 
 ## RemoteHand permissions
 
-v0.2.0 declares:
+v0.2.1 declares:
 
 - `network.connect`
 - `vault.secrets.read`
@@ -119,7 +119,7 @@ The build script produces:
 
 ~~~text
 dist\remotehand-marielle-chat-windows-x86_64
-dist\remotehand-marielle-chat-v0.1.0-windows-x86_64.zip
+dist\remotehand-marielle-chat-v0.2.1-windows-x86_64.zip
 dist\SHA256SUMS.txt
 ~~~
 
@@ -133,7 +133,7 @@ See [docs/V0.2.0-SPEC.md](docs/V0.2.0-SPEC.md) for the released Marielle Modules
 
 Marielle Chat stores selected files encrypted in RemoteHand Vault and keeps a reusable saved-attachment library. Messages reference saved attachment IDs, so attaching the same saved file again does not duplicate the stored file bytes.
 
-For Gemini requests, attachment bytes are read from Vault and sent inline with the request. v0.2.0 does not depend on Gemini Files API persistence, so the durable copy remains the encrypted local Vault blob.
+For Gemini requests, attachment bytes are read from Vault and sent inline with the request. Marielle Chat does not depend on Gemini Files API persistence, so the durable copy remains the encrypted local Vault blob.
 
 Current first-pass attachment scope:
 
@@ -158,7 +158,7 @@ After the core chat experience is stable:
 
 ## Compatibility
 
-- Requires RemoteHand **v1.3.3 or newer** for the full v0.2.0 feature set.
+- Requires RemoteHand **v1.3.3 or newer**.
 - Uses RemoteHand Plugin API **v1**.
 - Marielle Module API is **v1**.
 - Native Marielle Modules are trusted executables, not an OS sandbox; only install modules you trust.
