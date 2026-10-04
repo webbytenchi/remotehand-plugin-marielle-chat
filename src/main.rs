@@ -2347,8 +2347,36 @@ fn module_file_job(
             require_module_file_permission(module, "files.read")?;
             let mut entries = Vec::new();
             let mut truncated = false;
-            for entry in fs::read_dir(&path)
-                .map_err(|error| format!("cannot list module file directory {}: {error}", path.display()))?
+            let read_dir = match fs::read_dir(&path) {
+                Ok(read_dir) => read_dir,
+                Err(error) if error.kind() == ErrorKind::NotFound => {
+                    return Ok(json!({
+                        "kind":"file",
+                        "operation":"list",
+                        "path":path.to_string_lossy(),
+                        "success":false,
+                        "errorKind":"notFound",
+                        "message":"directory does not exist"
+                    }))
+                }
+                Err(error) if error.kind() == ErrorKind::PermissionDenied => {
+                    return Ok(json!({
+                        "kind":"file",
+                        "operation":"list",
+                        "path":path.to_string_lossy(),
+                        "success":false,
+                        "errorKind":"permissionDenied",
+                        "message":error.to_string()
+                    }))
+                }
+                Err(error) => {
+                    return Err(format!(
+                        "cannot list module file directory {}: {error}",
+                        path.display()
+                    ))
+                }
+            };
+            for entry in read_dir
             {
                 if entries.len() >= MAX_MODULE_FILE_LIST_ENTRIES {
                     truncated = true;
@@ -2381,10 +2409,41 @@ fn module_file_job(
         }
         "read" => {
             require_module_file_permission(module, "files.read")?;
-            let metadata = fs::metadata(&path)
-                .map_err(|error| format!("cannot inspect module file {}: {error}", path.display()))?;
+            let metadata = match fs::metadata(&path) {
+                Ok(metadata) => metadata,
+                Err(error) if error.kind() == ErrorKind::NotFound => {
+                    return Ok(json!({
+                        "kind":"file",
+                        "operation":"read",
+                        "path":path.to_string_lossy(),
+                        "success":false,
+                        "errorKind":"notFound",
+                        "message":"file does not exist"
+                    }))
+                }
+                Err(error) if error.kind() == ErrorKind::PermissionDenied => {
+                    return Ok(json!({
+                        "kind":"file",
+                        "operation":"read",
+                        "path":path.to_string_lossy(),
+                        "success":false,
+                        "errorKind":"permissionDenied",
+                        "message":error.to_string()
+                    }))
+                }
+                Err(error) => {
+                    return Err(format!("cannot inspect module file {}: {error}", path.display()))
+                }
+            };
             if !metadata.is_file() {
-                return Err("module file read requires a regular file".to_string());
+                return Ok(json!({
+                    "kind":"file",
+                    "operation":"read",
+                    "path":path.to_string_lossy(),
+                    "success":false,
+                    "errorKind":"notFile",
+                    "message":"path is not a regular file"
+                }));
             }
             if metadata.len() > MAX_MODULE_FILE_TOTAL_BYTES {
                 return Err("module file exceeds the readable size limit".to_string());
@@ -2474,23 +2533,102 @@ fn module_file_job(
             let new = request.get("new").and_then(Value::as_str).unwrap_or("");
             let replace_all = request.get("all").and_then(Value::as_bool).unwrap_or(false);
             if old.is_empty() {
-                return Err("module file patch requires non-empty old text".to_string());
+                return Ok(json!({
+                    "kind":"file",
+                    "operation":"patch",
+                    "path":path.to_string_lossy(),
+                    "success":false,
+                    "errorKind":"invalidRequest",
+                    "message":"patch requires non-empty old text"
+                }));
             }
             if old.chars().count() > MAX_MODULE_FILE_TEXT_CHARS
                 || new.chars().count() > MAX_MODULE_FILE_TEXT_CHARS
             {
                 return Err("module file patch text exceeds the patch contract".to_string());
             }
-            let metadata = fs::metadata(&path)
-                .map_err(|error| format!("cannot inspect module file {}: {error}", path.display()))?;
-            if !metadata.is_file() || metadata.len() > MAX_MODULE_FILE_TOTAL_BYTES {
-                return Err("module file patch requires a bounded regular file".to_string());
+            let metadata = match fs::metadata(&path) {
+                Ok(metadata) => metadata,
+                Err(error) if error.kind() == ErrorKind::NotFound => {
+                    return Ok(json!({
+                        "kind":"file",
+                        "operation":"patch",
+                        "path":path.to_string_lossy(),
+                        "success":false,
+                        "errorKind":"notFound",
+                        "message":"file does not exist"
+                    }))
+                }
+                Err(error) if error.kind() == ErrorKind::PermissionDenied => {
+                    return Ok(json!({
+                        "kind":"file",
+                        "operation":"patch",
+                        "path":path.to_string_lossy(),
+                        "success":false,
+                        "errorKind":"permissionDenied",
+                        "message":error.to_string()
+                    }))
+                }
+                Err(error) => {
+                    return Err(format!("cannot inspect module file {}: {error}", path.display()))
+                }
+            };
+            if !metadata.is_file() {
+                return Ok(json!({
+                    "kind":"file",
+                    "operation":"patch",
+                    "path":path.to_string_lossy(),
+                    "success":false,
+                    "errorKind":"notFile",
+                    "message":"path is not a regular file"
+                }));
             }
-            let current = fs::read_to_string(&path)
-                .map_err(|error| format!("cannot read UTF-8 module file {}: {error}", path.display()))?;
+            if metadata.len() > MAX_MODULE_FILE_TOTAL_BYTES {
+                return Ok(json!({
+                    "kind":"file",
+                    "operation":"patch",
+                    "path":path.to_string_lossy(),
+                    "success":false,
+                    "errorKind":"tooLarge",
+                    "message":"file exceeds the patch size limit"
+                }));
+            }
+            let current = match fs::read_to_string(&path) {
+                Ok(current) => current,
+                Err(error) if error.kind() == ErrorKind::PermissionDenied => {
+                    return Ok(json!({
+                        "kind":"file",
+                        "operation":"patch",
+                        "path":path.to_string_lossy(),
+                        "success":false,
+                        "errorKind":"permissionDenied",
+                        "message":error.to_string()
+                    }))
+                }
+                Err(error) if error.kind() == ErrorKind::InvalidData => {
+                    return Ok(json!({
+                        "kind":"file",
+                        "operation":"patch",
+                        "path":path.to_string_lossy(),
+                        "success":false,
+                        "errorKind":"invalidUtf8",
+                        "message":"file is not valid UTF-8 text"
+                    }))
+                }
+                Err(error) => {
+                    return Err(format!("cannot read UTF-8 module file {}: {error}", path.display()))
+                }
+            };
             let matches = current.matches(old).count();
             if matches == 0 {
-                return Err("module file patch target text was not found".to_string());
+                return Ok(json!({
+                    "kind":"file",
+                    "operation":"patch",
+                    "path":path.to_string_lossy(),
+                    "success":false,
+                    "errorKind":"targetNotFound",
+                    "message":"patch target text was not found"
+                }));
             }
             let replacements = if replace_all { matches } else { 1 };
             let updated = if replace_all {
@@ -4514,6 +4652,82 @@ mod tests {
 
         let final_text = fs::read_to_string(&file).unwrap();
         assert_eq!(final_text, "alpha\ngamma");
+        let _ = fs::remove_dir_all(&temp);
+    }
+
+    #[test]
+    fn module_file_jobs_return_structured_expected_failures() {
+        let temp = std::env::temp_dir().join(format!(
+            "marielle-file-job-missing-test-{}-{}",
+            std::process::id(),
+            now_ms()
+        ));
+        let missing = temp.join("missing.txt");
+        let module = modules::InstalledModule {
+            manifest: modules::ModuleManifest {
+                id: "test".to_string(),
+                name: "Test".to_string(),
+                version: "0.1.0".to_string(),
+                api_version: modules::MODULE_API_VERSION,
+                min_marielle_version: "0.3.0".to_string(),
+                description: String::new(),
+                permissions: vec![
+                    "jobs.execute".to_string(),
+                    "files.read".to_string(),
+                    "files.write".to_string(),
+                ],
+                runtime: modules::ModuleRuntime {
+                    kind: "executable".to_string(),
+                    entrypoints: std::collections::HashMap::new(),
+                },
+            },
+            directory: PathBuf::new(),
+        };
+
+        let read = module_file_job(
+            &module,
+            &json!({"operation":"read","path":missing.to_string_lossy()}),
+        )
+        .unwrap();
+        assert_eq!(read["success"], false);
+        assert_eq!(read["errorKind"], "notFound");
+
+        let list = module_file_job(
+            &module,
+            &json!({"operation":"list","path":temp.to_string_lossy()}),
+        )
+        .unwrap();
+        assert_eq!(list["success"], false);
+        assert_eq!(list["errorKind"], "notFound");
+
+        let patch = module_file_job(
+            &module,
+            &json!({
+                "operation":"patch",
+                "path":missing.to_string_lossy(),
+                "old":"before",
+                "new":"after"
+            }),
+        )
+        .unwrap();
+        assert_eq!(patch["success"], false);
+        assert_eq!(patch["errorKind"], "notFound");
+
+        fs::create_dir_all(&temp).unwrap();
+        let existing = temp.join("existing.txt");
+        fs::write(&existing, b"alpha beta gamma").unwrap();
+        let missing_target = module_file_job(
+            &module,
+            &json!({
+                "operation":"patch",
+                "path":existing.to_string_lossy(),
+                "old":"delta",
+                "new":"omega"
+            }),
+        )
+        .unwrap();
+        assert_eq!(missing_target["success"], false);
+        assert_eq!(missing_target["errorKind"], "targetNotFound");
         let _ = fs::remove_dir_all(&temp);
     }
 
