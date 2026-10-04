@@ -2735,7 +2735,7 @@ fn run_provider_turn<R: Read, W: Write>(
                         "provider":"gemini",
                         "status":provider_error_status(&error)
                     }),
-                    if debug_mode { Some(json!({"error":error})) } else { None },
+                    if debug_mode { Some(json!({"error":&error})) } else { None },
                 )?;
                 let callbacks = collect_provider_error_deferrals(
                     enabled,
@@ -2801,7 +2801,7 @@ fn run_provider_turn<R: Read, W: Write>(
             provider_elapsed_ms,
             json!({"iteration":iteration,"provider":"gemini"}),
             if debug_mode {
-                trace_input.as_ref().map(|input| json!({"input":input,"output":candidate}))
+                trace_input.as_ref().map(|input| json!({"input":input,"output":&candidate}))
             } else {
                 None
             },
@@ -2901,10 +2901,10 @@ fn run_provider_turn<R: Read, W: Write>(
                 }),
                 if debug_mode {
                     Some(json!({
-                        "providerControl":candidate,
-                        "jobRequest":intercept.job_request,
-                        "jobResult":job_result,
-                        "hiddenContinuation":continuation
+                        "providerControl":&candidate,
+                        "jobRequest":intercept.job_request.as_ref(),
+                        "jobResult":job_result.as_ref(),
+                        "hiddenContinuation":&continuation
                     }))
                 } else {
                     None
