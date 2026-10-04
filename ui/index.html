@@ -661,7 +661,7 @@ window.remotehand.onEvent("marielle.module.activity",payload=>{
   scrollBottom();
 });
 window.remotehand.onEvent("marielle.chat.done",payload=>{if(state.current&&payload&&payload.conversationId===state.current.id&&streamNode)streamNode.classList.remove("streaming-caret")});
-window.remotehand.onEvent("marielle.chat.error",payload=>{if(state.sending)setStatus(payload&&payload.message?payload.message:"Marielle request failed.")});
+window.remotehand.onEvent("marielle.chat.error",payload=>{if(!state.sending)return;setStatus(payload&&payload.message?payload.message:"Marielle request failed.");if(payload&&Array.isArray(payload.debugTrace))openDebugTrace(payload.debugTrace,Number(payload.responseElapsedMs)||0)});
 window.remotehand.onEvent("files.drop",async payload=>{if(state.sending||!payload||!Array.isArray(payload.paths))return;attachMenu.hidden=true;for(const path of payload.paths){if(state.pendingAttachmentIds.length>=5)break;try{setStatus("Adding dropped attachment…");await addDroppedPath(path)}catch(error){setStatus(String(error));return}}setStatus("")});
 window.remotehand.onEvent("vault.status",payload=>{if(payload&&payload.unlocked===false){stopSpeaking();previewCache.clear();closeImagePreview();state.bootstrapped=false;state.current=null;state.conversations=[];state.models=[];state.attachments=[];state.modules=[];state.pendingAttachmentIds=[];state.apiKeyConfigured=false;state.context={inputTokens:0,loading:false,available:true};renderContextUsage();messages.innerHTML="";chatList.innerHTML="";composer.value="";renderPendingAttachments();settingsModal.hidden=true;debugModal.hidden=true;attachmentsModal.hidden=true;firstRun.hidden=true;locked.hidden=false;lockStatus.textContent="Vault locked. Open it again to continue."}});
 
