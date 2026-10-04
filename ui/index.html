@@ -301,11 +301,8 @@ async function probeRestoredTurn(){
       if(legacy&&legacy.active&&legacy.state==="deferred")result=legacy;
       else{await recoverRestoredTurn(traceState.textContent==="Error"?"Error":"Complete");return}
     }
-    if(state.cancelRequested&&result&&result.deferred){
-      try{await request("chat.cancel",{conversationId:state.current.id})}catch(ignore){}
+    if(state.cancelRequested){
       result=null;
-    }else if(result){
-      result=await completeDeferredTurn(result);
     }
     if(state.cancelRequested||!result){await recoverRestoredTurn("Stopped");return}
     if(result.conversation){
@@ -838,12 +835,6 @@ async function send(){
     addMessage("user",text,draftIds,false,true);streamText="";addMessage("assistant","",[],true,true);
     composer.value="";state.pendingAttachmentIds=[];renderPendingAttachments();resizeComposer();setStatus("");saveActivePanelSession();
     let result=await sendPromise;
-    if(state.cancelRequested&&result&&result.deferred){
-      try{await request("chat.cancel",{conversationId:state.current.id})}catch(ignore){}
-      result=null;
-    }else{
-      result=await completeDeferredTurn(result);
-    }
     if(state.cancelRequested||!result){
       if(streamNode){streamNode.classList.remove("streaming-caret");if(!streamText)streamNode.textContent=""}
       try{if(state.current)await loadConversation(state.current.id)}catch(ignore){}
