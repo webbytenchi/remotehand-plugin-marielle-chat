@@ -19,7 +19,10 @@ const API_VERSION: u32 = 1;
 const MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
 const MAX_CLIPBOARD_TEXT_BYTES: usize = 4 * 1024 * 1024;
 const MAX_DEBUG_TRACE_STORAGE_BYTES: usize = 2 * 1024 * 1024;
+const MAX_DEBUG_TRACE_ENTRY_BYTES: usize = 256 * 1024;
+const MAX_DEBUG_TRACE_PREVIEW_CHARS: usize = 48_000;
 const MAX_LIVE_TRACE_STORAGE_BYTES: usize = 2 * 1024 * 1024;
+const MAX_UI_CONVERSATION_BYTES: usize = 8 * 1024 * 1024;
 const GEMINI_API_KEY: &str = "providers/gemini/api-key";
 const SETTINGS_KEY: &str = "settings-v1";
 const MODULE_SETTINGS_KEY: &str = "modules-v1";
@@ -424,8 +427,39 @@ fn trim_debug_trace(trace: &mut Vec<Value>) {
     }
 }
 
+fn compact_debug_trace_entry(entry: Value) -> Value {
+    let original_bytes = serialized_len(&entry);
+    if original_bytes <= MAX_DEBUG_TRACE_ENTRY_BYTES {
+        return entry;
+    }
+
+    let kind = entry.get("kind").cloned().unwrap_or(Value::Null);
+    let iteration = entry.get("iteration").cloned().unwrap_or(Value::Null);
+    let elapsed_ms = entry.get("elapsedMs").cloned().unwrap_or(Value::Null);
+    let module_id = entry.get("moduleId").cloned().unwrap_or(Value::Null);
+    let module_name = entry.get("moduleName").cloned().unwrap_or(Value::Null);
+    let activity = entry.get("activity").cloned().unwrap_or(Value::Null);
+    let preview = serde_json::to_string(&entry)
+        .unwrap_or_default()
+        .chars()
+        .take(MAX_DEBUG_TRACE_PREVIEW_CHARS)
+        .collect::<String>();
+
+    json!({
+        "kind":kind,
+        "iteration":iteration,
+        "elapsedMs":elapsed_ms,
+        "moduleId":module_id,
+        "moduleName":module_name,
+        "activity":activity,
+        "truncated":true,
+        "originalBytes":original_bytes,
+        "preview":preview
+    })
+}
+
 fn push_debug_trace(trace: &mut Vec<Value>, entry: Value) {
-    trace.push(entry);
+    trace.push(compact_debug_trace_entry(entry));
     trim_debug_trace(trace);
 }
 
@@ -1670,15 +1704,22 @@ fn enabled_modules<R: Read, W: Write>(
 }
 
 fn conversation_for_ui(conversation: &Conversation) -> Result<Value, String> {
-    let mut value = serde_json::to_value(conversation).map_err(|e| e.to_string())?;
-    if let Some(messages) = value.get_mut("messages").and_then(Value::as_array_mut) {
-        for message in messages {
-            if let Some(object) = message.as_object_mut() {
-                object.remove("providerText");
-            }
-        }
+    let mut compact = conversation.clone();
+    for message in &mut compact.messages {
+        message.provider_text = None;
     }
-    Ok(value)
+
+    let mut index = 0usize;
+    while serialized_len(&compact) > MAX_UI_CONVERSATION_BYTES && index < compact.messages.len() {
+        let message = &mut compact.messages[index];
+        if !message.debug_trace.is_empty() || !message.live_trace.is_empty() {
+            message.debug_trace.clear();
+            message.live_trace.clear();
+        }
+        index += 1;
+    }
+
+    serde_json::to_value(compact).map_err(|e| e.to_string())
 }
 
 fn apply_before_send_modules<R: Read, W: Write>(
@@ -4226,6 +4267,63 @@ mod tests {
         assert!(!valid_deferred_token(""));
         assert!(!valid_deferred_token("contains spaces"));
         assert!(!valid_deferred_token(&"x".repeat(257)));
+    }
+
+    #[test]
+    fn oversized_debug_trace_entry_is_compacted_before_storage() {
+        let entry = json!({
+            "kind":"provider",
+            "iteration":7,
+            "elapsedMs":1234,
+            "input":"x".repeat(MAX_DEBUG_TRACE_ENTRY_BYTES * 2),
+            "output":"done"
+        });
+        let compact = compact_debug_trace_entry(entry);
+        assert_eq!(compact["kind"], "provider");
+        assert_eq!(compact["iteration"], 7);
+        assert_eq!(compact["truncated"], true);
+        assert!(compact["originalBytes"].as_u64().unwrap_or_default() > MAX_DEBUG_TRACE_ENTRY_BYTES as u64);
+        assert!(serialized_len(&compact) < MAX_DEBUG_TRACE_ENTRY_BYTES);
+    }
+
+    #[test]
+    fn conversation_for_ui_drops_old_diagnostics_before_frame_limit() {
+        let older = Message {
+            role: "assistant".to_string(),
+            text: "older".to_string(),
+            provider_text: Some("hidden".to_string()),
+            created_at: 1,
+            attachment_ids: Vec::new(),
+            module_usage: Vec::new(),
+            response_elapsed_ms: 0,
+            debug_trace: vec![json!({"payload":"x".repeat(MAX_UI_CONVERSATION_BYTES + 1024)})],
+            live_trace: Vec::new(),
+        };
+        let latest = Message {
+            role: "assistant".to_string(),
+            text: "latest".to_string(),
+            provider_text: Some("hidden".to_string()),
+            created_at: 2,
+            attachment_ids: Vec::new(),
+            module_usage: Vec::new(),
+            response_elapsed_ms: 0,
+            debug_trace: vec![json!({"kind":"provider","iteration":2})],
+            live_trace: vec![json!({"kind":"turn","state":"finished"})],
+        };
+        let conversation = Conversation {
+            version: 1,
+            id: "conv-ui".to_string(),
+            title: "UI".to_string(),
+            created_at: 1,
+            updated_at: 2,
+            messages: vec![older, latest],
+        };
+        let value = conversation_for_ui(&conversation).expect("conversation should compact");
+        assert!(serialized_len(&value) < MAX_UI_CONVERSATION_BYTES);
+        assert_eq!(value["messages"][0]["debugTrace"], json!([]));
+        assert_eq!(value["messages"][1]["debugTrace"][0]["iteration"], 2);
+        assert!(value["messages"][0].get("providerText").is_none());
+        assert!(value["messages"][1].get("providerText").is_none());
     }
 
     #[test]
