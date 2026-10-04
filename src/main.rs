@@ -1835,9 +1835,11 @@ fn read_limited<R: Read>(mut reader: R, limit: usize) -> Result<(Vec<u8>, bool),
     Ok((bytes, truncated))
 }
 
+const MAX_MODULE_SHELL_COMMAND_CHARS: usize = 64_000;
+
 fn shell_job(command: &str) -> Result<Value, String> {
     let command = command.trim();
-    if command.is_empty() || command.chars().count() > 16_000 {
+    if command.is_empty() || command.chars().count() > MAX_MODULE_SHELL_COMMAND_CHARS {
         return Err("module shell command is empty or too long".to_string());
     }
 
@@ -4064,6 +4066,11 @@ mod tests {
         assert_eq!(manifest["id"], PLUGIN_ID);
         assert_eq!(manifest["apiVersion"], API_VERSION);
         assert_eq!(modules::HOST_VERSION, PLUGIN_VERSION);
+    }
+
+    #[test]
+    fn module_shell_command_limit_is_64k() {
+        assert_eq!(MAX_MODULE_SHELL_COMMAND_CHARS, 64_000);
     }
 
     #[test]
