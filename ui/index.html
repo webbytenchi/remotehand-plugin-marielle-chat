@@ -89,7 +89,7 @@ button:hover:not(:disabled){background:var(--remotehand-button-hover,#2a3542)}bu
   </div>
 </main>
 <aside id="traceSidebar" class="trace-sidebar" aria-label="Live trace">
-  <div class="trace-head"><strong>Live Trace</strong><button id="traceCopy" class="trace-copy" type="button">Copy trace</button></div>
+  <div class="trace-head"><strong>Live Trace</strong><button id="traceCopy" class="trace-copy" type="button">Copy trace</button><button id="traceClose" class="header-icon icon-button" type="button" title="Hide live trace" aria-label="Hide live trace">×</button></div>
   <div class="trace-stats">
     <div class="trace-stat"><span>State</span><strong id="traceState">Idle</strong></div>
     <div class="trace-stat"><span>Elapsed</span><strong id="traceElapsed">0 ms</strong></div>
@@ -190,7 +190,7 @@ button:hover:not(:disabled){background:var(--remotehand-button-hover,#2a3542)}bu
 
 <script>
 const $=id=>document.getElementById(id);
-const chatList=$("chatList"),messages=$("messages"),composer=$("composer"),sendButton=$("sendButton"),statusEl=$("status"),lastTraceButton=$("lastTraceButton"),traceToggle=$("traceToggle"),traceSidebar=$("traceSidebar"),traceCopy=$("traceCopy"),traceLog=$("traceLog"),traceState=$("traceState"),traceElapsed=$("traceElapsed"),traceProviderCount=$("traceProviderCount"),traceModuleCount=$("traceModuleCount"),traceJobCount=$("traceJobCount"),traceDeferredCount=$("traceDeferredCount"),locked=$("locked"),lockStatus=$("lockStatus"),settingsModal=$("settingsModal"),settingsModel=$("settingsModel"),readAloudVoice=$("readAloudVoice"),voiceStatus=$("voiceStatus"),instructions=$("instructions"),debugMode=$("debugMode"),debugModal=$("debugModal"),debugBody=$("debugBody"),debugCopy=$("debugCopy"),attachmentTray=$("attachmentTray"),attachMenu=$("attachMenu"),attachmentsModal=$("attachmentsModal"),libraryGrid=$("libraryGrid"),libraryStatus=$("libraryStatus"),attachmentSearch=$("attachmentSearch"),previewModal=$("previewModal"),previewBody=$("previewBody"),previewName=$("previewName"),sidebarToggle=$("sidebarToggle"),sidebarBackdrop=$("sidebarBackdrop"),firstRun=$("firstRun"),firstRunApiKey=$("firstRunApiKey"),firstRunStatus=$("firstRunStatus"),firstRunSave=$("firstRunSave"),contextUsage=$("contextUsage"),contextUsageText=$("contextUsageText"),contextUsageFill=$("contextUsageFill"),moduleList=$("moduleList"),moduleStatus=$("moduleStatus");
+const chatList=$("chatList"),messages=$("messages"),composer=$("composer"),sendButton=$("sendButton"),statusEl=$("status"),lastTraceButton=$("lastTraceButton"),traceToggle=$("traceToggle"),traceSidebar=$("traceSidebar"),traceCopy=$("traceCopy"),traceClose=$("traceClose"),traceLog=$("traceLog"),traceState=$("traceState"),traceElapsed=$("traceElapsed"),traceProviderCount=$("traceProviderCount"),traceModuleCount=$("traceModuleCount"),traceJobCount=$("traceJobCount"),traceDeferredCount=$("traceDeferredCount"),locked=$("locked"),lockStatus=$("lockStatus"),settingsModal=$("settingsModal"),settingsModel=$("settingsModel"),readAloudVoice=$("readAloudVoice"),voiceStatus=$("voiceStatus"),instructions=$("instructions"),debugMode=$("debugMode"),debugModal=$("debugModal"),debugBody=$("debugBody"),debugCopy=$("debugCopy"),attachmentTray=$("attachmentTray"),attachMenu=$("attachMenu"),attachmentsModal=$("attachmentsModal"),libraryGrid=$("libraryGrid"),libraryStatus=$("libraryStatus"),attachmentSearch=$("attachmentSearch"),previewModal=$("previewModal"),previewBody=$("previewBody"),previewName=$("previewName"),sidebarToggle=$("sidebarToggle"),sidebarBackdrop=$("sidebarBackdrop"),firstRun=$("firstRun"),firstRunApiKey=$("firstRunApiKey"),firstRunStatus=$("firstRunStatus"),firstRunSave=$("firstRunSave"),contextUsage=$("contextUsage"),contextUsageText=$("contextUsageText"),contextUsageFill=$("contextUsageFill"),moduleList=$("moduleList"),moduleStatus=$("moduleStatus");
 let state={bootstrapped:false,apiKeyConfigured:false,settings:{selectedModel:"",sidebarCollapsed:false,readAloudVoice:"",debugMode:false,traceSidebarOpen:false},userInstructions:"",conversations:[],current:null,models:[],attachments:[],modules:[],pendingAttachmentIds:[],sending:false,cancelRequested:false,deferredTimer:null,deferredWake:null,context:{inputTokens:0,loading:false,available:true}};
 let streamNode=null,streamText="",librarySelection=new Set(),speakingButton=null,previewCache=new Map(),currentDebugTraceText="",lastErrorTrace=[],lastErrorTraceElapsedMs=0,liveTraceEntries=[],liveTraceStartedAt=0,liveTraceFinishedAt=0,liveTraceFollow=true,liveTraceTimer=null;
 
@@ -256,7 +256,8 @@ function attachmentFileLabel(item){if(item.mediaType==="application/pdf")return 
 async function copyText(text,button){try{await request("clipboard.copy",{text:String(text||"")});if(button){const old=button.innerHTML;button.innerHTML=ICONS.check;setTimeout(()=>button.innerHTML=old,1000)}}catch(error){setStatus(String(error))}}
 function updateSidebar(){const collapsed=!!state.settings.sidebarCollapsed;document.querySelector(".app").classList.toggle("sidebar-collapsed",collapsed);sidebarToggle.innerHTML=ICONS.sidebar;sidebarToggle.title=collapsed?"Show sidebar":"Hide sidebar";sidebarToggle.setAttribute("aria-label",collapsed?"Show sidebar":"Hide sidebar")}
 function updateTraceSidebar(){const open=!!state.settings.traceSidebarOpen;document.querySelector(".app").classList.toggle("trace-open",open);traceToggle.innerHTML=ICONS.trace;traceToggle.title=open?"Hide live trace":"Show live trace";traceToggle.setAttribute("aria-label",open?"Hide live trace":"Show live trace")}
-async function toggleTraceSidebar(){state.settings.traceSidebarOpen=!state.settings.traceSidebarOpen;updateTraceSidebar();try{await saveSettings()}catch(error){state.settings.traceSidebarOpen=!state.settings.traceSidebarOpen;updateTraceSidebar();setStatus(String(error))}}
+async function setTraceSidebarOpen(open){const previous=!!state.settings.traceSidebarOpen;state.settings.traceSidebarOpen=!!open;updateTraceSidebar();try{await saveSettings()}catch(error){state.settings.traceSidebarOpen=previous;updateTraceSidebar();setStatus(String(error))}}
+async function toggleTraceSidebar(){await setTraceSidebarOpen(!state.settings.traceSidebarOpen)}
 async function toggleSidebar(){state.settings.sidebarCollapsed=!state.settings.sidebarCollapsed;updateSidebar();try{await saveSettings()}catch(error){state.settings.sidebarCollapsed=!state.settings.sidebarCollapsed;updateSidebar();setStatus(String(error))}}async function closeSidebarDrawer(){if(window.innerWidth>560||state.settings.sidebarCollapsed)return;state.settings.sidebarCollapsed=true;updateSidebar();try{await saveSettings()}catch(error){state.settings.sidebarCollapsed=false;updateSidebar();setStatus(String(error))}}
 function stopSpeaking(){if("speechSynthesis" in window)window.speechSynthesis.cancel();if(speakingButton){speakingButton.innerHTML=ICONS.speaker;speakingButton.title="Read aloud";speakingButton.setAttribute("aria-label","Read aloud")}speakingButton=null}
 function plainSpeechText(text){const holder=document.createElement("div");holder.innerHTML=markdown(text);return (holder.textContent||text||"").trim()}
@@ -298,8 +299,9 @@ function renderList(){
 }
 function renderMessages(){
   messages.innerHTML="";streamNode=null;streamText="";
-  if(!state.current||state.current.messages.length===0){const empty=document.createElement("div");empty.className="empty";empty.innerHTML='<div class="empty-card"><div class="orb">M</div><h2>Chat with Marielle</h2><p>Your conversations and saved attachments are stored privately in RemoteHand Vault.</p></div>';messages.appendChild(empty);return}
+  if(!state.current||state.current.messages.length===0){const empty=document.createElement("div");empty.className="empty";empty.innerHTML='<div class="empty-card"><div class="orb">M</div><h2>Chat with Marielle</h2><p>Your conversations and saved attachments are stored privately in RemoteHand Vault.</p></div>';messages.appendChild(empty);restoreLiveTraceFromConversation();return}
   for(const msg of state.current.messages)addMessage(msg.role,msg.text,msg.attachmentIds||[],false,false,msg.moduleUsage||[],msg.responseElapsedMs||0,msg.debugTrace||[]);
+  restoreLiveTraceFromConversation();
   scrollBottom();
 }
 function setThinkingIndicator(label="Marielle is thinking"){
@@ -355,11 +357,7 @@ function renderLiveTraceStats(stateLabel){
   traceElapsed.textContent=liveTraceStartedAt?formatElapsed(Math.max(0,end-liveTraceStartedAt)):"0 ms";
   traceProviderCount.textContent=String(providers);traceModuleCount.textContent=String(modules);traceJobCount.textContent=String(jobs);traceDeferredCount.textContent=String(deferred);
 }
-function addLiveTraceEntry(payload){
-  if(!payload||!state.current||payload.conversationId!==state.current.id)return;
-  if(!liveTraceStartedAt)resetLiveTrace(payload.conversationId);
-  const entry={at:Number(payload.at)||Date.now(),kind:String(payload.kind||"activity"),label:String(payload.label||"Activity"),state:String(payload.state||""),elapsedMs:Number(payload.elapsedMs)||0,meta:payload.meta||{},detail:payload.detail};
-  liveTraceEntries.push(entry);
+function renderLiveTraceEntry(entry){
   const empty=traceLog.querySelector(".trace-empty");if(empty)empty.remove();
   const row=document.createElement("div");row.className="trace-entry "+(entry.state==="error"?"error":entry.state==="waiting"?"waiting":"");
   const time=document.createElement("div");time.className="trace-time";time.textContent=traceOffset(entry.at);
@@ -373,8 +371,32 @@ function addLiveTraceEntry(payload){
     details.append(summary,pre);line.appendChild(details);
   }
   row.append(time,line);traceLog.appendChild(row);
+}
+function addLiveTraceEntry(payload){
+  if(!payload||!state.current||payload.conversationId!==state.current.id)return;
+  if(!liveTraceStartedAt)resetLiveTrace(payload.conversationId);
+  const entry={at:Number(payload.at)||Date.now(),kind:String(payload.kind||"activity"),label:String(payload.label||"Activity"),state:String(payload.state||""),elapsedMs:Number(payload.elapsedMs)||0,meta:payload.meta||{},detail:payload.detail};
+  liveTraceEntries.push(entry);
+  renderLiveTraceEntry(entry);
   renderLiveTraceStats();
   if(liveTraceFollow)traceLog.scrollTop=traceLog.scrollHeight;
+}
+function restoreLiveTraceFromConversation(){
+  if(liveTraceTimer!==null){clearInterval(liveTraceTimer);liveTraceTimer=null}
+  liveTraceEntries=[];liveTraceStartedAt=0;liveTraceFinishedAt=0;liveTraceFollow=true;
+  traceLog.innerHTML='<div class="trace-empty">Live turn activity will appear here.</div>';
+  traceState.textContent="Idle";traceElapsed.textContent="0 ms";traceProviderCount.textContent="0";traceModuleCount.textContent="0";traceJobCount.textContent="0";traceDeferredCount.textContent="0";
+  if(!state.current||!Array.isArray(state.current.messages))return;
+  const latest=[...state.current.messages].reverse().find(message=>message.role==="assistant"&&Array.isArray(message.liveTrace)&&message.liveTrace.length);
+  if(!latest)return;
+  liveTraceEntries=latest.liveTrace.map(payload=>({at:Number(payload.at)||0,kind:String(payload.kind||"activity"),label:String(payload.label||"Activity"),state:String(payload.state||""),elapsedMs:Number(payload.elapsedMs)||0,meta:payload.meta||{},detail:payload.detail}));
+  liveTraceStartedAt=liveTraceEntries.length?liveTraceEntries[0].at:0;
+  liveTraceFinishedAt=liveTraceEntries.length?liveTraceEntries[liveTraceEntries.length-1].at:liveTraceStartedAt;
+  traceLog.innerHTML="";
+  liveTraceEntries.forEach(renderLiveTraceEntry);
+  const last=liveTraceEntries[liveTraceEntries.length-1];
+  renderLiveTraceStats(last&&last.state==="cancelled"?"Stopped":last&&last.state==="error"?"Error":"Complete");
+  traceLog.scrollTop=traceLog.scrollHeight;
 }
 function liveTraceText(){
   const lines=["Marielle Live Trace","State: "+traceState.textContent,"Elapsed: "+traceElapsed.textContent,"Provider turns: "+traceProviderCount.textContent,"Module calls: "+traceModuleCount.textContent,"Jobs: "+traceJobCount.textContent,"Deferred waits: "+traceDeferredCount.textContent,""];
@@ -808,7 +830,7 @@ window.remotehand.onEvent("marielle.chat.error",payload=>{if(!state.sending)retu
 window.remotehand.onEvent("files.drop",async payload=>{if(state.sending||!payload||!Array.isArray(payload.paths))return;attachMenu.hidden=true;for(const path of payload.paths){if(state.pendingAttachmentIds.length>=5)break;try{setStatus("Adding dropped attachment…");await addDroppedPath(path)}catch(error){setStatus(String(error));return}}setStatus("")});
 window.remotehand.onEvent("vault.status",payload=>{if(payload&&payload.unlocked===false){stopSpeaking();previewCache.clear();closeImagePreview();state.bootstrapped=false;state.current=null;state.conversations=[];state.models=[];state.attachments=[];state.modules=[];state.pendingAttachmentIds=[];state.apiKeyConfigured=false;state.context={inputTokens:0,loading:false,available:true};renderContextUsage();messages.innerHTML="";chatList.innerHTML="";composer.value="";renderPendingAttachments();settingsModal.hidden=true;debugModal.hidden=true;attachmentsModal.hidden=true;firstRun.hidden=true;locked.hidden=false;lockStatus.textContent="Vault locked. Open it again to continue."}});
 
-if("speechSynthesis" in window){window.speechSynthesis.onvoiceschanged=populateVoiceSelect}sidebarToggle.onclick=toggleSidebar;traceToggle.onclick=toggleTraceSidebar;traceCopy.onclick=()=>copyText(liveTraceText(),traceCopy);traceLog.addEventListener("scroll",()=>{const distance=traceLog.scrollHeight-traceLog.scrollTop-traceLog.clientHeight;liveTraceFollow=distance<24});sidebarBackdrop.onclick=closeSidebarDrawer;sidebarToggle.innerHTML=ICONS.sidebar;$("unlockButton").onclick=bootstrap;firstRunSave.onclick=completeFirstRun;firstRunApiKey.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();completeFirstRun()}});$("firstRunGetKey").onclick=async event=>{event.preventDefault();try{firstRunStatus.textContent="Opening Google AI Studio…";await request("help.open_gemini_key");firstRunStatus.textContent=""}catch(error){firstRunStatus.textContent=String(error)}};
+if("speechSynthesis" in window){window.speechSynthesis.onvoiceschanged=populateVoiceSelect}sidebarToggle.onclick=toggleSidebar;traceToggle.onclick=toggleTraceSidebar;traceClose.onclick=()=>setTraceSidebarOpen(false);traceCopy.onclick=()=>copyText(liveTraceText(),traceCopy);traceLog.addEventListener("scroll",()=>{const distance=traceLog.scrollHeight-traceLog.scrollTop-traceLog.clientHeight;liveTraceFollow=distance<24});sidebarBackdrop.onclick=closeSidebarDrawer;sidebarToggle.innerHTML=ICONS.sidebar;$("unlockButton").onclick=bootstrap;firstRunSave.onclick=completeFirstRun;firstRunApiKey.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();completeFirstRun()}});$("firstRunGetKey").onclick=async event=>{event.preventDefault();try{firstRunStatus.textContent="Opening Google AI Studio…";await request("help.open_gemini_key");firstRunStatus.textContent=""}catch(error){firstRunStatus.textContent=String(error)}};
 $("newChat").onclick=newConversation;
 $("settingsButton").onclick=openSettings;
 $("settingsClose").onclick=closeSettings;
