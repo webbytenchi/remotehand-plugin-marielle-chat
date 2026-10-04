@@ -239,6 +239,8 @@ struct Message {
     response_elapsed_ms: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     debug_trace: Vec<Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    live_trace: Vec<Value>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -392,6 +394,8 @@ struct TurnState {
     module_usage: Vec<ModuleUsage>,
     #[serde(default)]
     debug_trace: Vec<Value>,
+    #[serde(default)]
+    live_trace: Vec<Value>,
     iteration: usize,
     started_at: u64,
     model: String,
@@ -515,7 +519,7 @@ fn emit_trace_entry<W: Write>(
     elapsed_ms: u64,
     meta: Value,
     detail: Option<Value>,
-) -> Result<(), String> {
+) -> Result<Value, String> {
     let mut payload = json!({
         "conversationId":conversation_id,
         "at":now_ms(),
@@ -528,7 +532,8 @@ fn emit_trace_entry<W: Write>(
     if let Some(detail) = detail {
         payload["detail"] = detail;
     }
-    emit_event(writer, "marielle.trace.entry", payload)
+    emit_event(writer, "marielle.trace.entry", payload.clone())?;
+    Ok(payload)
 }
 
 fn now_ms() -> u64 {
@@ -2684,7 +2689,7 @@ fn run_provider_turn<R: Read, W: Write>(
         state.iteration += 1;
         let iteration = state.iteration;
         let provider_started = Instant::now();
-        emit_trace_entry(
+        state.live_trace.push(emit_trace_entry(
             writer,
             &state.provider_conversation.id,
             "provider",
@@ -2693,7 +2698,7 @@ fn run_provider_turn<R: Read, W: Write>(
             0,
             json!({"iteration":iteration,"provider":"gemini"}),
             None,
-        )?;
+        )?);
         let trace_input = if debug_mode {
             Some(json!({
                 "model":state.model,
@@ -2723,7 +2728,7 @@ fn run_provider_turn<R: Read, W: Write>(
             Ok(candidate) => candidate,
             Err(error) => {
                 let provider_elapsed_ms = provider_started.elapsed().as_millis() as u64;
-                emit_trace_entry(
+                state.live_trace.push(emit_trace_entry(
                     writer,
                     &state.provider_conversation.id,
                     "provider",
@@ -2736,7 +2741,7 @@ fn run_provider_turn<R: Read, W: Write>(
                         "status":provider_error_status(&error)
                     }),
                     if debug_mode { Some(json!({"error":&error})) } else { None },
-                )?;
+                )?);
                 let callbacks = collect_provider_error_deferrals(
                     enabled,
                     &state.provider_conversation.id,
@@ -2763,9 +2768,8 @@ fn run_provider_turn<R: Read, W: Write>(
                 state.callbacks = callbacks;
                 state.continuations.clear();
                 state.original_error = error;
-                save_deferred_turn(reader, writer, next, state)?;
                 let (retry_after_ms, status_text) = deferred_wait(state);
-                emit_trace_entry(
+                state.live_trace.push(emit_trace_entry(
                     writer,
                     &state.pending.id,
                     "deferred",
@@ -2774,7 +2778,8 @@ fn run_provider_turn<R: Read, W: Write>(
                     retry_after_ms,
                     json!({"retryAfterMs":retry_after_ms,"moduleCount":state.callbacks.len()}),
                     None,
-                )?;
+                )?);
+                save_deferred_turn(reader, writer, next, state)?;
                 emit_event(
                     writer,
                     "marielle.chat.deferred",
@@ -2792,7 +2797,7 @@ fn run_provider_turn<R: Read, W: Write>(
         };
 
         let provider_elapsed_ms = provider_started.elapsed().as_millis() as u64;
-        emit_trace_entry(
+        state.live_trace.push(emit_trace_entry(
             writer,
             &state.provider_conversation.id,
             "provider",
@@ -2805,7 +2810,7 @@ fn run_provider_turn<R: Read, W: Write>(
             } else {
                 None
             },
-        )?;
+        )?);
         if let Some(input) = trace_input {
             state.debug_trace.push(json!({
                 "kind":"provider",
@@ -2830,7 +2835,7 @@ fn run_provider_turn<R: Read, W: Write>(
                 activity,
                 "started",
             )?;
-            emit_trace_entry(
+            state.live_trace.push(emit_trace_entry(
                 writer,
                 &state.provider_conversation.id,
                 "module",
@@ -2844,7 +2849,7 @@ fn run_provider_turn<R: Read, W: Write>(
                     "iteration":iteration
                 }),
                 None,
-            )?;
+            )?);
             let mut job_result: Option<Value> = None;
             let mut job_elapsed_ms = 0u64;
             let continuation_result: Result<String, String> =
@@ -2886,7 +2891,7 @@ fn run_provider_turn<R: Read, W: Write>(
                 activity,
                 module_elapsed_ms,
             );
-            emit_trace_entry(
+            state.live_trace.push(emit_trace_entry(
                 writer,
                 &state.provider_conversation.id,
                 "module",
@@ -2909,7 +2914,7 @@ fn run_provider_turn<R: Read, W: Write>(
                 } else {
                     None
                 },
-            )?;
+            )?);
             if debug_mode {
                 state.debug_trace.push(json!({
                     "kind":"module",
@@ -2936,6 +2941,7 @@ fn run_provider_turn<R: Read, W: Write>(
                 module_usage: Vec::new(),
                 response_elapsed_ms: 0,
                 debug_trace: Vec::new(),
+                live_trace: Vec::new(),
             });
             state.provider_conversation.messages.push(Message {
                 role: "user".to_string(),
@@ -2946,6 +2952,7 @@ fn run_provider_turn<R: Read, W: Write>(
                 module_usage: Vec::new(),
                 response_elapsed_ms: 0,
                 debug_trace: Vec::new(),
+                live_trace: Vec::new(),
             });
             state.provider_conversation.updated_at = hidden_stamp;
             continue;
@@ -2976,6 +2983,16 @@ fn finish_turn<R: Read, W: Write>(
 
     let stamp = now_ms();
     let response_elapsed_ms = stamp.saturating_sub(state.started_at);
+    state.live_trace.push(emit_trace_entry(
+        writer,
+        &state.pending.id,
+        "turn",
+        "Turn completed",
+        "finished",
+        response_elapsed_ms,
+        json!({}),
+        None,
+    )?);
     state.pending.messages.push(Message {
         role: "assistant".to_string(),
         text: answer.clone(),
@@ -2985,20 +3002,11 @@ fn finish_turn<R: Read, W: Write>(
         module_usage: state.module_usage,
         response_elapsed_ms,
         debug_trace: state.debug_trace,
+        live_trace: state.live_trace,
     });
     state.pending.updated_at = stamp;
     save_conversation(reader, writer, next, &state.pending)?;
     let _ = delete_deferred_turn(reader, writer, next, &state.pending.id);
-    emit_trace_entry(
-        writer,
-        &state.pending.id,
-        "turn",
-        "Turn completed",
-        "finished",
-        response_elapsed_ms,
-        json!({}),
-        None,
-    )?;
     emit_event(
         writer,
         "marielle.chat.done",
@@ -3405,6 +3413,7 @@ fn dispatch<R: Read, W: Write>(
                 module_usage: Vec::new(),
                 response_elapsed_ms: 0,
                 debug_trace: Vec::new(),
+                live_trace: Vec::new(),
             });
             pending.updated_at = stamp;
 
@@ -3413,7 +3422,7 @@ fn dispatch<R: Read, W: Write>(
                 "marielle.chat.started",
                 json!({"conversationId":pending.id}),
             )?;
-            emit_trace_entry(
+            let initial_trace = emit_trace_entry(
                 writer,
                 &pending.id,
                 "turn",
@@ -3431,6 +3440,7 @@ fn dispatch<R: Read, W: Write>(
                 pending,
                 module_usage: Vec::new(),
                 debug_trace: Vec::new(),
+                live_trace: vec![initial_trace],
                 iteration: 0,
                 started_at: stamp,
                 model: settings.selected_model.clone(),
@@ -3592,13 +3602,14 @@ fn dispatch<R: Read, W: Write>(
                 module_usage: Vec::new(),
                 response_elapsed_ms: 0,
                 debug_trace: Vec::new(),
+                live_trace: Vec::new(),
             });
             state.provider_conversation.updated_at = hidden_stamp;
             state.continuations.clear();
             state.original_error.clear();
             let _ = delete_deferred_turn(reader, writer, next, &state.pending.id);
 
-            emit_trace_entry(
+            state.live_trace.push(emit_trace_entry(
                 writer,
                 &state.pending.id,
                 "deferred",
@@ -3607,7 +3618,7 @@ fn dispatch<R: Read, W: Write>(
                 0,
                 json!({}),
                 None,
-            )?;
+            )?);
             emit_event(
                 writer,
                 "marielle.chat.resumed",
@@ -3952,6 +3963,7 @@ mod tests {
                 "elapsedMs":14,
                 "jobElapsedMs":7
             })],
+            live_trace: Vec::new(),
         };
         let value = serde_json::to_value(&message).expect("serialize message timing");
         assert_eq!(value["responseElapsedMs"], 3800);
@@ -3993,6 +4005,7 @@ mod tests {
             provider_conversation: conversation,
             module_usage: Vec::new(),
             debug_trace: Vec::new(),
+            live_trace: Vec::new(),
             iteration: 0,
             started_at: now,
             model: "gemini-test".to_string(),
@@ -4042,6 +4055,7 @@ mod tests {
                 module_usage: Vec::new(),
                 response_elapsed_ms: 0,
                 debug_trace: Vec::new(),
+                live_trace: Vec::new(),
             }],
         };
         let value = conversation_for_ui(&conversation).expect("sanitize conversation");
