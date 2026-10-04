@@ -265,7 +265,7 @@ function saveActivePanelSession(){
     window.remotehand.setSessionState({
       version:1,active:true,conversationId:state.current.id,current:compactConversationForSession(state.current),
       settings:state.settings,apiKeyConfigured:!!state.apiKeyConfigured,attachments:state.attachments,modules:state.modules,
-      draftText:activeSessionDraftText,draftIds:activeSessionDraftIds,streamText,detachedCallId:activeDetachedCallId||"",
+      draftText:activeSessionDraftText,draftIds:activeSessionDraftIds,streamText,detachedCallId:activeDetachedCallId||"",cancelRequested:!!state.cancelRequested,
       liveTraceEntries:compactLiveTraceForSession(liveTraceEntries),liveTraceStartedAt,liveTraceFinishedAt,traceState:traceState.textContent||"Running"
     });
   }catch(ignore){}
@@ -275,7 +275,7 @@ function restoreActivePanelSession(){
   if(!panelSessionSupported())return false;
   let saved=null;try{saved=window.remotehand.getSessionState()}catch(ignore){return false}
   if(!saved||saved.version!==1||saved.active!==true||!saved.current||!saved.conversationId)return false;
-  restoredActiveTurn=true;state.bootstrapped=true;state.apiKeyConfigured=!!saved.apiKeyConfigured;state.settings=saved.settings||state.settings;state.current=saved.current;state.conversations=[{id:saved.current.id,title:saved.current.title||"Active chat",updatedAt:saved.current.updatedAt||Date.now()}];state.attachments=Array.isArray(saved.attachments)?saved.attachments:[];state.modules=Array.isArray(saved.modules)?saved.modules:[];state.pendingAttachmentIds=[];activeSessionDraftText=String(saved.draftText||"");activeSessionDraftIds=Array.isArray(saved.draftIds)?saved.draftIds:[];streamText=String(saved.streamText||"");activeDetachedCallId=String(saved.detachedCallId||"");
+  restoredActiveTurn=true;state.bootstrapped=true;state.apiKeyConfigured=!!saved.apiKeyConfigured;state.settings=saved.settings||state.settings;state.current=saved.current;state.conversations=[{id:saved.current.id,title:saved.current.title||"Active chat",updatedAt:saved.current.updatedAt||Date.now()}];state.attachments=Array.isArray(saved.attachments)?saved.attachments:[];state.modules=Array.isArray(saved.modules)?saved.modules:[];state.pendingAttachmentIds=[];activeSessionDraftText=String(saved.draftText||"");activeSessionDraftIds=Array.isArray(saved.draftIds)?saved.draftIds:[];streamText=String(saved.streamText||"");activeDetachedCallId=String(saved.detachedCallId||"");state.cancelRequested=!!saved.cancelRequested;
   locked.hidden=true;firstRun.hidden=true;updateSidebar();updateTraceSidebar();renderPendingAttachments();renderList();renderMessages();renderHeader();renderModules();setTurnBusy(true);
   if(activeSessionDraftText){if(messages.querySelector(".empty"))messages.innerHTML="";addMessage("user",activeSessionDraftText,activeSessionDraftIds,false,true);addMessage("assistant",streamText,[],true,true)}
   liveTraceEntries=Array.isArray(saved.liveTraceEntries)?saved.liveTraceEntries:[];liveTraceStartedAt=Number(saved.liveTraceStartedAt)||Date.now();liveTraceFinishedAt=Number(saved.liveTraceFinishedAt)||0;traceLog.innerHTML="";if(liveTraceEntries.length)liveTraceEntries.forEach(renderLiveTraceEntry);else traceLog.innerHTML='<div class="trace-empty">Reconnected. Waiting for activity…</div>';renderLiveTraceStats(saved.traceState||"Running");if(liveTraceTimer!==null)clearInterval(liveTraceTimer);liveTraceTimer=setInterval(()=>renderLiveTraceStats(),250);
