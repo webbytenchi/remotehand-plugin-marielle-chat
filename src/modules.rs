@@ -33,6 +33,8 @@ pub const KNOWN_PERMISSIONS: &[&str] = &[
     "jobs.execute",
     "memory.read",
     "memory.write",
+    "files.read",
+    "files.write",
     "network.fetch",
 ];
 
