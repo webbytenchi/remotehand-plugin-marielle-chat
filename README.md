@@ -6,9 +6,9 @@ Repository: `webbytenchi/remotehand-plugin-marielle-chat`
 
 ## Status
 
-**v0.2.1 is the current release target. It keeps the Marielle Modules architecture from v0.2.0 and includes a user-message alignment fix while keeping RemoteHand Plugin API v1.**
+**v0.3.0 is the current release target. It keeps RemoteHand Plugin API v1, advances Marielle Modules to API v2, and moves autonomous provider/module turns into the native backend so work can continue across panel renderer remounts.**
 
-The v0.2.0 milestone introduces **Marielle Modules**: permission-gated backend modules that can extend the provider workflow without adding module-specific behavior to the public Marielle Chat core.
+Marielle Modules remain permission-gated backend extensions. v0.3.0 adds deferred callbacks, provider-error inspection, native file jobs, live turn tracing, and backend-owned turn status without adding module-specific behavior to the public Marielle Chat core.
 
 The first provider is Gemini, but Marielle's identity is deliberately independent from Gemini so additional providers can be added later without redefining Marielle.
 
@@ -50,7 +50,7 @@ The first provider is Gemini, but Marielle's identity is deliberately independen
 - chat typography inherits RemoteHand's configured Interface font and size; code remains monospace
 - RemoteHand theme integration
 - Vault lock redaction
-- Marielle Modules backend host with install/enable/disable/remove flow, permission review, separate-process framed IPC, provider-message transforms, response interception, hidden continuation loops, typed jobs, module memory/history, safe activity indication, and per-reply module/timing metadata
+- Marielle Modules backend host with install/enable/disable/remove flow, permission review, separate-process framed IPC, provider-message transforms, response interception, backend-owned hidden continuation loops, deferred callbacks, typed jobs, native file jobs, module memory/history, live tracing, safe activity indication, and per-reply module/timing metadata
 - compact Marielle **M** mark for assistant message avatars, with a chat-bubble icon for the RemoteHand sidebar contribution
 
 ## Architecture
@@ -90,7 +90,7 @@ Only non-secret preferences such as the selected Gemini model are stored through
 
 ## RemoteHand permissions
 
-v0.2.1 declares:
+v0.3.0 declares:
 
 - `network.connect`
 - `vault.secrets.read`
@@ -127,7 +127,7 @@ dist\SHA256SUMS.txt
 
 See [docs/V0.1.0-SPEC.md](docs/V0.1.0-SPEC.md) for the released v0.1.0 implementation boundary and privacy/storage model.
 
-See [docs/V0.2.0-SPEC.md](docs/V0.2.0-SPEC.md) for the released Marielle Modules / Module API v1 design and current limitations.
+See [docs/V0.2.0-SPEC.md](docs/V0.2.0-SPEC.md) for the original Marielle Modules / Module API v1 design. Marielle v0.3.0 extends that host with Module API v2, backend-owned turn execution, deferred callbacks, live tracing, and native file jobs.
 
 ## Attachment behavior
 
@@ -158,7 +158,7 @@ After the core chat experience is stable:
 
 ## Compatibility
 
-- Requires RemoteHand **v1.3.3 or newer**.
+- Requires RemoteHand **v1.3.7 or newer**.
 - Uses RemoteHand Plugin API **v1**.
-- Marielle Module API is **v1**.
+- Marielle Module API supports **v1 and v2**; v0.3.0 features use API v2.
 - Native Marielle Modules are trusted executables, not an OS sandbox; only install modules you trust.
