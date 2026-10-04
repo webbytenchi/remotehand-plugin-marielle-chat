@@ -4320,7 +4320,7 @@ mod tests {
         };
         let value = conversation_for_ui(&conversation).expect("conversation should compact");
         assert!(serialized_len(&value) < MAX_UI_CONVERSATION_BYTES);
-        assert_eq!(value["messages"][0]["debugTrace"], json!([]));
+        assert!(value["messages"][0].get("debugTrace").is_none());
         assert_eq!(value["messages"][1]["debugTrace"][0]["iteration"], 2);
         assert!(value["messages"][0].get("providerText").is_none());
         assert!(value["messages"][1].get("providerText").is_none());
