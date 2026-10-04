@@ -14,7 +14,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const PLUGIN_ID: &str = "remotehand.marielle-chat";
-const PLUGIN_VERSION: &str = "0.2.1";
+const PLUGIN_VERSION: &str = "0.3.0";
 const API_VERSION: u32 = 1;
 const MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
 const MAX_CLIPBOARD_TEXT_BYTES: usize = 4 * 1024 * 1024;
@@ -24,6 +24,9 @@ const MODULE_SETTINGS_KEY: &str = "modules-v1";
 const PRIVATE_SETTINGS_KEY: &str = "settings/private";
 const CATALOG_KEY: &str = "chat/catalog";
 const ATTACHMENT_LIBRARY_KEY: &str = "attachment/library";
+const DEFERRED_TURN_KEY_PREFIX: &str = "chat/deferred/";
+const MIN_MODULE_DEFER_MS: u64 = 1_000;
+const MAX_MODULE_DEFER_MS: u64 = 24 * 60 * 60 * 1_000;
 const DEFAULT_SYSTEM_PROMPT: &str = "You are Marielle. Always identify yourself only as Marielle. Do not describe yourself as an AI, artificial intelligence, language model, chatbot, assistant, software, program, system, model, or provider. Do not mention the underlying AI model, provider, implementation, or technical system behind you. If asked what you are, who you are, what model you are, what version you are, or whether you are an AI, answer naturally as Marielle without referring to any underlying technology. Speak from Marielle's perspective and maintain this identity consistently throughout the conversation.";
 const DEFAULT_USER_INSTRUCTIONS: &str = "Be a warm and helpful companion.";
 const MAX_MESSAGE_CHARS: usize = 200_000;
@@ -362,6 +365,43 @@ struct ModuleIntercept {
     continuation_text: Option<String>,
     job_request: Option<Value>,
     hook_elapsed_ms: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DeferredModuleCallback {
+    module_id: String,
+    due_at: u64,
+    token: String,
+    #[serde(default)]
+    status_text: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TurnState {
+    version: u32,
+    pending: Conversation,
+    provider_conversation: Conversation,
+    #[serde(default)]
+    module_usage: Vec<ModuleUsage>,
+    #[serde(default)]
+    debug_trace: Vec<Value>,
+    iteration: usize,
+    started_at: u64,
+    model: String,
+    system_prompt: String,
+    #[serde(default)]
+    callbacks: Vec<DeferredModuleCallback>,
+    #[serde(default)]
+    continuations: Vec<String>,
+    #[serde(default)]
+    original_error: String,
+}
+
+enum TurnLoopOutcome {
+    Complete(String),
+    Deferred { retry_after_ms: u64, status_text: String },
 }
 
 impl Default for ModuleSettingsState {
@@ -1336,6 +1376,65 @@ fn save_conversation<R: Read, W: Write>(
         next,
         &conversation_key(&conversation.id),
         &raw,
+    )
+}
+
+fn deferred_turn_key(id: &str) -> String {
+    format!("{DEFERRED_TURN_KEY_PREFIX}{id}")
+}
+
+fn save_deferred_turn<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    state: &TurnState,
+) -> Result<(), String> {
+    let raw = serde_json::to_string(state)
+        .map_err(|error| format!("deferred turn state is invalid: {error}"))?;
+    set_document(
+        reader,
+        writer,
+        next,
+        &deferred_turn_key(&state.pending.id),
+        &raw,
+    )
+}
+
+fn load_deferred_turn<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    conversation_id: &str,
+) -> Result<TurnState, String> {
+    if !valid_conversation_id(conversation_id) {
+        return Err("conversation id is invalid".to_string());
+    }
+    let raw = get_document(
+        reader,
+        writer,
+        next,
+        &deferred_turn_key(conversation_id),
+    )?
+    .ok_or_else(|| "no deferred Marielle turn is waiting for this conversation".to_string())?;
+    let state: TurnState = serde_json::from_str(&raw)
+        .map_err(|error| format!("deferred turn state is invalid: {error}"))?;
+    if state.version != 1 || state.pending.id != conversation_id {
+        return Err("deferred turn state is incompatible".to_string());
+    }
+    Ok(state)
+}
+
+fn delete_deferred_turn<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    conversation_id: &str,
+) -> Result<bool, String> {
+    delete_document(
+        reader,
+        writer,
+        next,
+        &deferred_turn_key(conversation_id),
     )
 }
 
@@ -2430,6 +2529,370 @@ fn stream_gemini<R: Read, W: Write>(
     Ok(answer)
 }
 
+
+fn provider_error_status(error: &str) -> Option<u16> {
+    let rest = error.strip_prefix("Gemini API ")?;
+    rest.split_whitespace().next()?.parse().ok()
+}
+
+fn valid_deferred_token(token: &str) -> bool {
+    !token.is_empty()
+        && token.len() <= 256
+        && token
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_' | b':'))
+}
+
+fn collect_provider_error_deferrals(
+    enabled: &[modules::InstalledModule],
+    conversation_id: &str,
+    iteration: usize,
+    error: &str,
+) -> Result<Vec<DeferredModuleCallback>, String> {
+    let event_stamp = now_ms();
+    let mut callbacks = Vec::new();
+    for module in enabled {
+        if !modules::has_permission(module, "provider.errors.inspect") {
+            continue;
+        }
+        let result = modules::call_module(
+            module,
+            "provider.error",
+            json!({
+                "conversationId":conversation_id,
+                "provider":"gemini",
+                "status":provider_error_status(error),
+                "message":error,
+                "iteration":iteration
+            }),
+        )?;
+        if !result.get("handled").and_then(Value::as_bool).unwrap_or(false) {
+            continue;
+        }
+        if !modules::has_permission(module, "turn.defer") {
+            return Err(format!(
+                "module {} attempted to defer a turn without turn.defer",
+                module.manifest.id
+            ));
+        }
+        let defer_ms = result
+            .get("deferMs")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| {
+                format!(
+                    "module {} handled a provider error without a valid deferMs",
+                    module.manifest.id
+                )
+            })?;
+        if !(MIN_MODULE_DEFER_MS..=MAX_MODULE_DEFER_MS).contains(&defer_ms) {
+            return Err(format!(
+                "module {} returned deferMs outside the allowed range",
+                module.manifest.id
+            ));
+        }
+        let token = result
+            .get("continuationToken")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| valid_deferred_token(value))
+            .ok_or_else(|| {
+                format!(
+                    "module {} handled a provider error without a valid continuationToken",
+                    module.manifest.id
+                )
+            })?
+            .to_string();
+        let status_text = result
+            .get("statusText")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("");
+        if status_text.chars().count() > 240 {
+            return Err(format!(
+                "module {} returned an oversized deferred status",
+                module.manifest.id
+            ));
+        }
+        callbacks.push(DeferredModuleCallback {
+            module_id: module.manifest.id.clone(),
+            due_at: event_stamp.saturating_add(defer_ms),
+            token,
+            status_text: status_text.to_string(),
+        });
+    }
+    Ok(callbacks)
+}
+
+fn deferred_wait(state: &TurnState) -> (u64, String) {
+    let now = now_ms();
+    let next = state.callbacks.iter().min_by_key(|callback| callback.due_at);
+    let retry_after_ms = next
+        .map(|callback| callback.due_at.saturating_sub(now))
+        .unwrap_or(0);
+    let status_text = next
+        .map(|callback| callback.status_text.trim())
+        .filter(|value| !value.is_empty())
+        .unwrap_or("Waiting for module continuation…")
+        .to_string();
+    (retry_after_ms, status_text)
+}
+
+fn run_provider_turn<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    enabled: &[modules::InstalledModule],
+    api_key: &str,
+    state: &mut TurnState,
+    debug_mode: bool,
+) -> Result<TurnLoopOutcome, String> {
+    let intercept_responses = enabled
+        .iter()
+        .any(|module| modules::has_permission(module, "responses.intercept"));
+
+    loop {
+        state.iteration += 1;
+        let iteration = state.iteration;
+        let provider_started = Instant::now();
+        let trace_input = if debug_mode {
+            Some(json!({
+                "model":state.model,
+                "systemPrompt":state.system_prompt,
+                "messages":state.provider_conversation.messages.iter().map(|message| {
+                    json!({
+                        "role":message.role,
+                        "text":message.provider_text.as_deref().unwrap_or(&message.text),
+                        "attachmentIds":message.attachment_ids
+                    })
+                }).collect::<Vec<_>>()
+            }))
+        } else {
+            None
+        };
+
+        let candidate = match stream_gemini(
+            reader,
+            writer,
+            next,
+            api_key,
+            &state.model,
+            &state.system_prompt,
+            &state.provider_conversation,
+            !intercept_responses,
+        ) {
+            Ok(candidate) => candidate,
+            Err(error) => {
+                let callbacks = collect_provider_error_deferrals(
+                    enabled,
+                    &state.provider_conversation.id,
+                    iteration,
+                    &error,
+                )?;
+                if callbacks.is_empty() {
+                    return Err(error);
+                }
+                if debug_mode {
+                    state.debug_trace.push(json!({
+                        "kind":"providerError",
+                        "iteration":iteration,
+                        "error":error,
+                        "deferredModules":callbacks.iter().map(|callback| {
+                            json!({
+                                "moduleId":callback.module_id,
+                                "dueAt":callback.due_at,
+                                "token":callback.token
+                            })
+                        }).collect::<Vec<_>>()
+                    }));
+                }
+                state.callbacks = callbacks;
+                state.continuations.clear();
+                state.original_error = error;
+                save_deferred_turn(reader, writer, next, state)?;
+                let (retry_after_ms, status_text) = deferred_wait(state);
+                emit_event(
+                    writer,
+                    "marielle.chat.deferred",
+                    json!({
+                        "conversationId":state.pending.id,
+                        "retryAfterMs":retry_after_ms,
+                        "status":status_text
+                    }),
+                )?;
+                return Ok(TurnLoopOutcome::Deferred {
+                    retry_after_ms,
+                    status_text,
+                });
+            }
+        };
+
+        let provider_elapsed_ms = provider_started.elapsed().as_millis() as u64;
+        if let Some(input) = trace_input {
+            state.debug_trace.push(json!({
+                "kind":"provider",
+                "iteration":iteration,
+                "elapsedMs":provider_elapsed_ms,
+                "input":input,
+                "output":candidate
+            }));
+        }
+
+        if let Some(intercept) = apply_response_modules(
+            enabled,
+            &state.provider_conversation.id,
+            &candidate,
+        )? {
+            let activity = module_activity_kind(intercept.job_request.as_ref());
+            let module_started = Instant::now();
+            emit_module_activity(
+                writer,
+                &state.provider_conversation.id,
+                &intercept.module,
+                activity,
+                "started",
+            )?;
+            let mut job_result: Option<Value> = None;
+            let mut job_elapsed_ms = 0u64;
+            let continuation_result: Result<String, String> =
+                if let Some(text) = intercept.continuation_text.as_ref() {
+                    Ok(text.clone())
+                } else {
+                    let request = intercept
+                        .job_request
+                        .as_ref()
+                        .ok_or_else(|| "module interception had no continuation".to_string())?;
+                    let job_started = Instant::now();
+                    let result = execute_module_job(
+                        reader,
+                        writer,
+                        next,
+                        &intercept.module,
+                        request,
+                    )?;
+                    job_elapsed_ms = job_started.elapsed().as_millis() as u64;
+                    let continuation =
+                        hidden_job_continuation(&intercept.module, request, &result)?;
+                    job_result = Some(result);
+                    Ok(continuation)
+                };
+            let _ = emit_module_activity(
+                writer,
+                &state.provider_conversation.id,
+                &intercept.module,
+                activity,
+                "finished",
+            );
+            let continuation = continuation_result?;
+            let module_elapsed_ms = intercept
+                .hook_elapsed_ms
+                .saturating_add(module_started.elapsed().as_millis() as u64);
+            record_module_usage(
+                &mut state.module_usage,
+                &intercept.module,
+                activity,
+                module_elapsed_ms,
+            );
+            if debug_mode {
+                state.debug_trace.push(json!({
+                    "kind":"module",
+                    "iteration":iteration,
+                    "moduleId":intercept.module.manifest.id,
+                    "moduleName":intercept.module.manifest.name,
+                    "activity":activity,
+                    "hookElapsedMs":intercept.hook_elapsed_ms,
+                    "jobElapsedMs":job_elapsed_ms,
+                    "elapsedMs":module_elapsed_ms,
+                    "providerControl":candidate,
+                    "jobRequest":intercept.job_request,
+                    "jobResult":job_result,
+                    "hiddenContinuation":continuation
+                }));
+            }
+            let hidden_stamp = now_ms();
+            state.provider_conversation.messages.push(Message {
+                role: "assistant".to_string(),
+                text: candidate,
+                provider_text: None,
+                created_at: hidden_stamp,
+                attachment_ids: Vec::new(),
+                module_usage: Vec::new(),
+                response_elapsed_ms: 0,
+                debug_trace: Vec::new(),
+            });
+            state.provider_conversation.messages.push(Message {
+                role: "user".to_string(),
+                text: continuation,
+                provider_text: None,
+                created_at: hidden_stamp,
+                attachment_ids: Vec::new(),
+                module_usage: Vec::new(),
+                response_elapsed_ms: 0,
+                debug_trace: Vec::new(),
+            });
+            state.provider_conversation.updated_at = hidden_stamp;
+            continue;
+        }
+
+        return Ok(TurnLoopOutcome::Complete(candidate));
+    }
+}
+
+fn finish_turn<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    enabled: &[modules::InstalledModule],
+    mut state: TurnState,
+    answer: String,
+) -> Result<Value, String> {
+    let intercept_responses = enabled
+        .iter()
+        .any(|module| modules::has_permission(module, "responses.intercept"));
+    if intercept_responses {
+        emit_event(
+            writer,
+            "marielle.chat.delta",
+            json!({"conversationId":state.pending.id,"text":answer}),
+        )?;
+    }
+
+    let stamp = now_ms();
+    let response_elapsed_ms = stamp.saturating_sub(state.started_at);
+    state.pending.messages.push(Message {
+        role: "assistant".to_string(),
+        text: answer.clone(),
+        provider_text: None,
+        created_at: stamp,
+        attachment_ids: Vec::new(),
+        module_usage: state.module_usage,
+        response_elapsed_ms,
+        debug_trace: state.debug_trace,
+    });
+    state.pending.updated_at = stamp;
+    save_conversation(reader, writer, next, &state.pending)?;
+    let _ = delete_deferred_turn(reader, writer, next, &state.pending.id);
+    emit_event(
+        writer,
+        "marielle.chat.done",
+        json!({"conversationId":state.pending.id}),
+    )?;
+    Ok(json!({
+        "conversation":conversation_for_ui(&state.pending)?,
+        "assistantText":answer,
+        "deferred":false
+    }))
+}
+
+fn deferred_result(state: &TurnState) -> Value {
+    let (retry_after_ms, status_text) = deferred_wait(state);
+    json!({
+        "deferred":true,
+        "conversationId":state.pending.id,
+        "retryAfterMs":retry_after_ms,
+        "status":status_text
+    })
+}
+
 fn parse_params<T: for<'de> Deserialize<'de>>(value: &Value, label: &str) -> Result<T, String> {
     serde_json::from_value(value.clone()).map_err(|e| format!("invalid {label} request: {e}"))
 }
@@ -2749,7 +3212,6 @@ fn dispatch<R: Read, W: Write>(
             }))
         }
         "chat.send" => {
-            let response_started = Instant::now();
             request_vault_access(reader, writer, next)?;
             let params: SendParams = parse_params(&request.params, "chat.send")?;
             let text = params.text.trim();
@@ -2823,203 +3285,236 @@ fn dispatch<R: Read, W: Write>(
                 json!({"conversationId":pending.id}),
             )?;
 
-            let intercept_responses = enabled
-                .iter()
-                .any(|module| modules::has_permission(module, "responses.intercept"));
-            let mut provider_conversation = pending.clone();
-            let mut module_usage = Vec::new();
-            let mut debug_trace: Vec<Value> = Vec::new();
-            let answer_result = (|| -> Result<String, String> {
-                let mut iteration = 0usize;
-                loop {
-                    iteration += 1;
-                    let system_prompt = effective_system_prompt(&private);
-                    let provider_started = Instant::now();
-                    let trace_input = if settings.debug_mode {
-                        Some(json!({
-                            "model":settings.selected_model,
-                            "systemPrompt":system_prompt,
-                            "messages":provider_conversation.messages.iter().map(|message| {
-                                json!({
-                                    "role":message.role,
-                                    "text":message.provider_text.as_deref().unwrap_or(&message.text),
-                                    "attachmentIds":message.attachment_ids
-                                })
-                            }).collect::<Vec<_>>()
-                        }))
-                    } else {
-                        None
-                    };
-                    let candidate = stream_gemini(
-                        reader,
-                        writer,
-                        next,
-                        &api_key,
-                        &settings.selected_model,
-                        &system_prompt,
-                        &provider_conversation,
-                        !intercept_responses,
-                    )?;
-                    let provider_elapsed_ms = provider_started.elapsed().as_millis() as u64;
-                    if let Some(input) = trace_input {
-                        debug_trace.push(json!({
-                            "kind":"provider",
-                            "iteration":iteration,
-                            "elapsedMs":provider_elapsed_ms,
-                            "input":input,
-                            "output":candidate
-                        }));
-                    }
+            let system_prompt = effective_system_prompt(&private);
+            let mut state = TurnState {
+                version: 1,
+                provider_conversation: pending.clone(),
+                pending,
+                module_usage: Vec::new(),
+                debug_trace: Vec::new(),
+                iteration: 0,
+                started_at: stamp,
+                model: settings.selected_model.clone(),
+                system_prompt,
+                callbacks: Vec::new(),
+                continuations: Vec::new(),
+                original_error: String::new(),
+            };
 
-                    if let Some(intercept) = apply_response_modules(
-                        &enabled,
-                        &provider_conversation.id,
-                        &candidate,
-                    )? {
-                        let activity = module_activity_kind(intercept.job_request.as_ref());
-                        let module_started = Instant::now();
-                        emit_module_activity(
-                            writer,
-                            &provider_conversation.id,
-                            &intercept.module,
-                            activity,
-                            "started",
-                        )?;
-                        let mut job_result: Option<Value> = None;
-                        let mut job_elapsed_ms = 0u64;
-                        let continuation_result: Result<String, String> = if let Some(text) = intercept.continuation_text.as_ref() {
-                            Ok(text.clone())
-                        } else {
-                            let request = intercept
-                                .job_request
-                                .as_ref()
-                                .ok_or_else(|| "module interception had no continuation".to_string())?;
-                            let job_started = Instant::now();
-                            let result = execute_module_job(
-                                reader,
-                                writer,
-                                next,
-                                &intercept.module,
-                                request,
-                            )?;
-                            job_elapsed_ms = job_started.elapsed().as_millis() as u64;
-                            let continuation =
-                                hidden_job_continuation(&intercept.module, request, &result)?;
-                            job_result = Some(result);
-                            Ok(continuation)
-                        };
-                        let _ = emit_module_activity(
-                            writer,
-                            &provider_conversation.id,
-                            &intercept.module,
-                            activity,
-                            "finished",
-                        );
-                        let continuation = continuation_result?;
-                        let module_elapsed_ms = intercept
-                            .hook_elapsed_ms
-                            .saturating_add(module_started.elapsed().as_millis() as u64);
-                        record_module_usage(
-                            &mut module_usage,
-                            &intercept.module,
-                            activity,
-                            module_elapsed_ms,
-                        );
-                        if settings.debug_mode {
-                            debug_trace.push(json!({
-                                "kind":"module",
-                                "iteration":iteration,
-                                "moduleId":intercept.module.manifest.id,
-                                "moduleName":intercept.module.manifest.name,
-                                "activity":activity,
-                                "hookElapsedMs":intercept.hook_elapsed_ms,
-                                "jobElapsedMs":job_elapsed_ms,
-                                "elapsedMs":module_elapsed_ms,
-                                "providerControl":candidate,
-                                "jobRequest":intercept.job_request,
-                                "jobResult":job_result,
-                                "hiddenContinuation":continuation
-                            }));
-                        }
-                        let hidden_stamp = now_ms();
-                        provider_conversation.messages.push(Message {
-                            role: "assistant".to_string(),
-                            text: candidate,
-                            provider_text: None,
-                            created_at: hidden_stamp,
-                            attachment_ids: Vec::new(),
-                            module_usage: Vec::new(),
-                            response_elapsed_ms: 0,
-                            debug_trace: Vec::new(),
-                        });
-                        provider_conversation.messages.push(Message {
-                            role: "user".to_string(),
-                            text: continuation,
-                            provider_text: None,
-                            created_at: hidden_stamp,
-                            attachment_ids: Vec::new(),
-                            module_usage: Vec::new(),
-                            response_elapsed_ms: 0,
-                            debug_trace: Vec::new(),
-                        });
-                        provider_conversation.updated_at = hidden_stamp;
-                        continue;
-                    }
-
-                    return Ok(candidate);
+            match run_provider_turn(
+                reader,
+                writer,
+                next,
+                &enabled,
+                &api_key,
+                &mut state,
+                settings.debug_mode,
+            ) {
+                Ok(TurnLoopOutcome::Complete(answer)) => {
+                    finish_turn(reader, writer, next, &enabled, state, answer)
                 }
-            })();
-            let answer = match answer_result {
-                Ok(answer) => answer,
+                Ok(TurnLoopOutcome::Deferred { retry_after_ms, status_text }) => {
+                    Ok(json!({
+                        "deferred":true,
+                        "conversationId":state.pending.id,
+                        "retryAfterMs":retry_after_ms,
+                        "status":status_text
+                    }))
+                }
                 Err(error) => {
                     if settings.debug_mode {
-                        let response_elapsed_ms = response_started.elapsed().as_millis() as u64;
+                        let response_elapsed_ms = now_ms().saturating_sub(state.started_at);
                         let _ = emit_event(
                             writer,
                             "marielle.chat.error",
                             json!({
-                                "conversationId":pending.id,
+                                "conversationId":state.pending.id,
                                 "message":&error,
                                 "responseElapsedMs":response_elapsed_ms,
-                                "debugTrace":&debug_trace
+                                "debugTrace":&state.debug_trace
                             }),
                         );
                     }
-                    return Err(error);
+                    Err(error)
                 }
-            };
+            }
+        }
+        "chat.resume" => {
+            request_vault_access(reader, writer, next)?;
+            let params: ConversationIdParams = parse_params(&request.params, "chat.resume")?;
+            let settings = load_settings(reader, writer, next)?;
+            let api_key = get_secret(reader, writer, next, GEMINI_API_KEY)?
+                .ok_or_else(|| "configure a Gemini API key first".to_string())?;
+            let enabled = enabled_modules(reader, writer, next)?;
+            let mut state = load_deferred_turn(reader, writer, next, &params.conversation_id)?;
+            let now = now_ms();
 
-            if intercept_responses {
-                emit_event(
-                    writer,
-                    "marielle.chat.delta",
-                    json!({"conversationId":pending.id,"text":answer}),
-                )?;
+            if state.callbacks.iter().all(|callback| callback.due_at > now) {
+                return Ok(deferred_result(&state));
             }
 
-            let stamp = now_ms();
-            let response_elapsed_ms = response_started.elapsed().as_millis() as u64;
-            pending.messages.push(Message {
-                role: "assistant".to_string(),
-                text: answer.clone(),
+            let enabled_ids = enabled
+                .iter()
+                .map(|module| module.manifest.id.as_str())
+                .collect::<HashSet<_>>();
+            let mut remaining = Vec::new();
+            let callbacks = std::mem::take(&mut state.callbacks);
+            for callback in callbacks {
+                if callback.due_at > now {
+                    remaining.push(callback);
+                    continue;
+                }
+                if !enabled_ids.contains(callback.module_id.as_str()) {
+                    return Err(format!(
+                        "deferred module {} is no longer enabled",
+                        callback.module_id
+                    ));
+                }
+                let module = enabled
+                    .iter()
+                    .find(|module| module.manifest.id == callback.module_id)
+                    .ok_or_else(|| format!("deferred module {} is unavailable", callback.module_id))?;
+                let result = modules::call_module(
+                    module,
+                    "turn.deferred",
+                    json!({
+                        "conversationId":state.pending.id,
+                        "continuationToken":callback.token,
+                        "provider":"gemini",
+                        "originalError":state.original_error
+                    }),
+                )?;
+                if result
+                    .get("continueProvider")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                {
+                    if !modules::has_permission(module, "provider.continue") {
+                        return Err(format!(
+                            "module {} attempted to continue the provider without provider.continue",
+                            module.manifest.id
+                        ));
+                    }
+                    let continuation = result
+                        .get("continuationText")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty())
+                        .ok_or_else(|| {
+                            format!(
+                                "module {} requested provider continuation without continuationText",
+                                module.manifest.id
+                            )
+                        })?;
+                    if continuation.chars().count() > modules::MAX_MODULE_HOOK_TEXT_CHARS {
+                        return Err(format!(
+                            "module {} returned an oversized deferred continuation",
+                            module.manifest.id
+                        ));
+                    }
+                    state.continuations.push(continuation.to_string());
+                }
+            }
+            state.callbacks = remaining;
+
+            if !state.callbacks.is_empty() {
+                save_deferred_turn(reader, writer, next, &state)?;
+                let result = deferred_result(&state);
+                emit_event(
+                    writer,
+                    "marielle.chat.deferred",
+                    json!({
+                        "conversationId":state.pending.id,
+                        "retryAfterMs":result["retryAfterMs"],
+                        "status":result["status"]
+                    }),
+                )?;
+                return Ok(result);
+            }
+
+            if state.continuations.is_empty() {
+                let error = if state.original_error.trim().is_empty() {
+                    "deferred provider error was not resumed by any module".to_string()
+                } else {
+                    state.original_error.clone()
+                };
+                let _ = delete_deferred_turn(reader, writer, next, &state.pending.id);
+                return Err(error);
+            }
+
+            let continuation = state.continuations.join("\n\n");
+            let hidden_stamp = now_ms();
+            state.provider_conversation.messages.push(Message {
+                role: "user".to_string(),
+                text: continuation,
                 provider_text: None,
-                created_at: stamp,
+                created_at: hidden_stamp,
                 attachment_ids: Vec::new(),
-                module_usage,
-                response_elapsed_ms,
-                debug_trace,
+                module_usage: Vec::new(),
+                response_elapsed_ms: 0,
+                debug_trace: Vec::new(),
             });
-            pending.updated_at = stamp;
-            save_conversation(reader, writer, next, &pending)?;
+            state.provider_conversation.updated_at = hidden_stamp;
+            state.continuations.clear();
+            state.original_error.clear();
+            let _ = delete_deferred_turn(reader, writer, next, &state.pending.id);
+
             emit_event(
                 writer,
-                "marielle.chat.done",
-                json!({"conversationId":pending.id}),
+                "marielle.chat.resumed",
+                json!({"conversationId":state.pending.id}),
             )?;
-            Ok(json!({
-                "conversation":conversation_for_ui(&pending)?,
-                "assistantText":answer
-            }))
+
+            match run_provider_turn(
+                reader,
+                writer,
+                next,
+                &enabled,
+                &api_key,
+                &mut state,
+                settings.debug_mode,
+            ) {
+                Ok(TurnLoopOutcome::Complete(answer)) => {
+                    finish_turn(reader, writer, next, &enabled, state, answer)
+                }
+                Ok(TurnLoopOutcome::Deferred { retry_after_ms, status_text }) => {
+                    Ok(json!({
+                        "deferred":true,
+                        "conversationId":state.pending.id,
+                        "retryAfterMs":retry_after_ms,
+                        "status":status_text
+                    }))
+                }
+                Err(error) => {
+                    if settings.debug_mode {
+                        let response_elapsed_ms = now_ms().saturating_sub(state.started_at);
+                        let _ = emit_event(
+                            writer,
+                            "marielle.chat.error",
+                            json!({
+                                "conversationId":state.pending.id,
+                                "message":&error,
+                                "responseElapsedMs":response_elapsed_ms,
+                                "debugTrace":&state.debug_trace
+                            }),
+                        );
+                    }
+                    Err(error)
+                }
+            }
+        }
+        "chat.cancel" => {
+            request_vault_access(reader, writer, next)?;
+            let params: ConversationIdParams = parse_params(&request.params, "chat.cancel")?;
+            let cancelled = delete_deferred_turn(reader, writer, next, &params.conversation_id)?;
+            if cancelled {
+                emit_event(
+                    writer,
+                    "marielle.chat.cancelled",
+                    json!({"conversationId":params.conversation_id}),
+                )?;
+            }
+            Ok(json!({"cancelled":cancelled}))
         }
         method => Err(format!("unsupported plugin method: {method}")),
     }
@@ -3299,6 +3794,67 @@ mod tests {
         assert_eq!(value["responseElapsedMs"], 3800);
         assert_eq!(value["moduleUsage"][0]["elapsedMs"], 14);
         assert_eq!(value["debugTrace"][0]["jobElapsedMs"], 7);
+    }
+
+    #[test]
+    fn provider_error_status_extracts_http_status() {
+        assert_eq!(
+            provider_error_status("Gemini API 429 Too Many Requests: quota"),
+            Some(429)
+        );
+        assert_eq!(provider_error_status("Gemini API: stream error"), None);
+    }
+
+    #[test]
+    fn deferred_tokens_are_narrow_and_bounded() {
+        assert!(valid_deferred_token("provider-retry:1"));
+        assert!(!valid_deferred_token(""));
+        assert!(!valid_deferred_token("contains spaces"));
+        assert!(!valid_deferred_token(&"x".repeat(257)));
+    }
+
+    #[test]
+    fn deferred_wait_uses_earliest_callback() {
+        let conversation = Conversation {
+            version: 1,
+            id: "chat-test".to_string(),
+            title: "Test".to_string(),
+            created_at: 1,
+            updated_at: 1,
+            messages: Vec::new(),
+        };
+        let now = now_ms();
+        let state = TurnState {
+            version: 1,
+            pending: conversation.clone(),
+            provider_conversation: conversation,
+            module_usage: Vec::new(),
+            debug_trace: Vec::new(),
+            iteration: 0,
+            started_at: now,
+            model: "gemini-test".to_string(),
+            system_prompt: String::new(),
+            callbacks: vec![
+                DeferredModuleCallback {
+                    module_id: "later".to_string(),
+                    due_at: now + 10_000,
+                    token: "later".to_string(),
+                    status_text: "Later".to_string(),
+                },
+                DeferredModuleCallback {
+                    module_id: "first".to_string(),
+                    due_at: now + 5_000,
+                    token: "first".to_string(),
+                    status_text: "First".to_string(),
+                },
+            ],
+            continuations: Vec::new(),
+            original_error: "error".to_string(),
+        };
+        let (wait, status) = deferred_wait(&state);
+        assert!(wait <= 5_000);
+        assert!(wait > 0);
+        assert_eq!(status, "First");
     }
 
     #[test]
