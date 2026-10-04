@@ -121,6 +121,8 @@ struct Settings {
     read_aloud_voice: String,
     #[serde(default)]
     debug_mode: bool,
+    #[serde(default)]
+    trace_sidebar_open: bool,
 }
 
 impl Default for Settings {
@@ -130,6 +132,7 @@ impl Default for Settings {
             sidebar_collapsed: false,
             read_aloud_voice: String::new(),
             debug_mode: false,
+            trace_sidebar_open: false,
         }
     }
 }
@@ -267,6 +270,8 @@ struct SettingsSetParams {
     read_aloud_voice: String,
     #[serde(default)]
     debug_mode: bool,
+    #[serde(default)]
+    trace_sidebar_open: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -499,6 +504,31 @@ fn emit_event<W: Write>(writer: &mut W, event: &str, payload: Value) -> Result<(
             payload,
         },
     )
+}
+
+fn emit_trace_entry<W: Write>(
+    writer: &mut W,
+    conversation_id: &str,
+    kind: &str,
+    label: &str,
+    state: &str,
+    elapsed_ms: u64,
+    meta: Value,
+    detail: Option<Value>,
+) -> Result<(), String> {
+    let mut payload = json!({
+        "conversationId":conversation_id,
+        "at":now_ms(),
+        "kind":kind,
+        "label":label,
+        "state":state,
+        "elapsedMs":elapsed_ms,
+        "meta":meta
+    });
+    if let Some(detail) = detail {
+        payload["detail"] = detail;
+    }
+    emit_event(writer, "marielle.trace.entry", payload)
 }
 
 fn now_ms() -> u64 {
@@ -2654,6 +2684,16 @@ fn run_provider_turn<R: Read, W: Write>(
         state.iteration += 1;
         let iteration = state.iteration;
         let provider_started = Instant::now();
+        emit_trace_entry(
+            writer,
+            &state.provider_conversation.id,
+            "provider",
+            &format!("Provider turn #{iteration}"),
+            "started",
+            0,
+            json!({"iteration":iteration,"provider":"gemini"}),
+            None,
+        )?;
         let trace_input = if debug_mode {
             Some(json!({
                 "model":state.model,
@@ -2682,6 +2722,21 @@ fn run_provider_turn<R: Read, W: Write>(
         ) {
             Ok(candidate) => candidate,
             Err(error) => {
+                let provider_elapsed_ms = provider_started.elapsed().as_millis() as u64;
+                emit_trace_entry(
+                    writer,
+                    &state.provider_conversation.id,
+                    "provider",
+                    &format!("Provider turn #{iteration}"),
+                    "error",
+                    provider_elapsed_ms,
+                    json!({
+                        "iteration":iteration,
+                        "provider":"gemini",
+                        "status":provider_error_status(&error)
+                    }),
+                    if debug_mode { Some(json!({"error":error})) } else { None },
+                )?;
                 let callbacks = collect_provider_error_deferrals(
                     enabled,
                     &state.provider_conversation.id,
@@ -2710,6 +2765,16 @@ fn run_provider_turn<R: Read, W: Write>(
                 state.original_error = error;
                 save_deferred_turn(reader, writer, next, state)?;
                 let (retry_after_ms, status_text) = deferred_wait(state);
+                emit_trace_entry(
+                    writer,
+                    &state.pending.id,
+                    "deferred",
+                    &status_text,
+                    "waiting",
+                    retry_after_ms,
+                    json!({"retryAfterMs":retry_after_ms,"moduleCount":state.callbacks.len()}),
+                    None,
+                )?;
                 emit_event(
                     writer,
                     "marielle.chat.deferred",
@@ -2727,6 +2792,20 @@ fn run_provider_turn<R: Read, W: Write>(
         };
 
         let provider_elapsed_ms = provider_started.elapsed().as_millis() as u64;
+        emit_trace_entry(
+            writer,
+            &state.provider_conversation.id,
+            "provider",
+            &format!("Provider turn #{iteration}"),
+            "finished",
+            provider_elapsed_ms,
+            json!({"iteration":iteration,"provider":"gemini"}),
+            if debug_mode {
+                trace_input.as_ref().map(|input| json!({"input":input,"output":candidate}))
+            } else {
+                None
+            },
+        )?;
         if let Some(input) = trace_input {
             state.debug_trace.push(json!({
                 "kind":"provider",
@@ -2750,6 +2829,21 @@ fn run_provider_turn<R: Read, W: Write>(
                 &intercept.module,
                 activity,
                 "started",
+            )?;
+            emit_trace_entry(
+                writer,
+                &state.provider_conversation.id,
+                "module",
+                &format!("{} · {}", intercept.module.manifest.name, activity),
+                "started",
+                0,
+                json!({
+                    "moduleId":intercept.module.manifest.id,
+                    "moduleName":intercept.module.manifest.name,
+                    "activity":activity,
+                    "iteration":iteration
+                }),
+                None,
             )?;
             let mut job_result: Option<Value> = None;
             let mut job_elapsed_ms = 0u64;
@@ -2792,6 +2886,30 @@ fn run_provider_turn<R: Read, W: Write>(
                 activity,
                 module_elapsed_ms,
             );
+            emit_trace_entry(
+                writer,
+                &state.provider_conversation.id,
+                "module",
+                &format!("{} · {}", intercept.module.manifest.name, activity),
+                "finished",
+                module_elapsed_ms,
+                json!({
+                    "moduleId":intercept.module.manifest.id,
+                    "moduleName":intercept.module.manifest.name,
+                    "activity":activity,
+                    "iteration":iteration
+                }),
+                if debug_mode {
+                    Some(json!({
+                        "providerControl":candidate,
+                        "jobRequest":intercept.job_request,
+                        "jobResult":job_result,
+                        "hiddenContinuation":continuation
+                    }))
+                } else {
+                    None
+                },
+            )?;
             if debug_mode {
                 state.debug_trace.push(json!({
                     "kind":"module",
@@ -2871,6 +2989,16 @@ fn finish_turn<R: Read, W: Write>(
     state.pending.updated_at = stamp;
     save_conversation(reader, writer, next, &state.pending)?;
     let _ = delete_deferred_turn(reader, writer, next, &state.pending.id);
+    emit_trace_entry(
+        writer,
+        &state.pending.id,
+        "turn",
+        "Turn completed",
+        "finished",
+        response_elapsed_ms,
+        json!({}),
+        None,
+    )?;
     emit_event(
         writer,
         "marielle.chat.done",
@@ -2969,6 +3097,7 @@ fn dispatch<R: Read, W: Write>(
                 sidebar_collapsed: params.sidebar_collapsed,
                 read_aloud_voice: params.read_aloud_voice,
                 debug_mode: params.debug_mode,
+                trace_sidebar_open: params.trace_sidebar_open,
             };
             let private = PrivateSettings {
                 version: 2,
@@ -3284,6 +3413,16 @@ fn dispatch<R: Read, W: Write>(
                 "marielle.chat.started",
                 json!({"conversationId":pending.id}),
             )?;
+            emit_trace_entry(
+                writer,
+                &pending.id,
+                "turn",
+                "Turn started",
+                "started",
+                0,
+                json!({}),
+                None,
+            )?;
 
             let system_prompt = effective_system_prompt(&private);
             let mut state = TurnState {
@@ -3459,6 +3598,16 @@ fn dispatch<R: Read, W: Write>(
             state.original_error.clear();
             let _ = delete_deferred_turn(reader, writer, next, &state.pending.id);
 
+            emit_trace_entry(
+                writer,
+                &state.pending.id,
+                "deferred",
+                "Deferred continuation resumed",
+                "finished",
+                0,
+                json!({}),
+                None,
+            )?;
             emit_event(
                 writer,
                 "marielle.chat.resumed",
@@ -3512,6 +3661,16 @@ fn dispatch<R: Read, W: Write>(
             }
             let cancelled = delete_deferred_turn(reader, writer, next, &params.conversation_id)?;
             if cancelled {
+                emit_trace_entry(
+                    writer,
+                    &params.conversation_id,
+                    "turn",
+                    "Turn stopped",
+                    "cancelled",
+                    0,
+                    json!({}),
+                    None,
+                )?;
                 emit_event(
                     writer,
                     "marielle.chat.cancelled",
