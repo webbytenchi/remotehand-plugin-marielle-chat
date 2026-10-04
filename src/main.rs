@@ -18,6 +18,8 @@ const PLUGIN_VERSION: &str = "0.3.0";
 const API_VERSION: u32 = 1;
 const MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
 const MAX_CLIPBOARD_TEXT_BYTES: usize = 4 * 1024 * 1024;
+const MAX_DEBUG_TRACE_STORAGE_BYTES: usize = 2 * 1024 * 1024;
+const MAX_LIVE_TRACE_STORAGE_BYTES: usize = 2 * 1024 * 1024;
 const GEMINI_API_KEY: &str = "providers/gemini/api-key";
 const SETTINGS_KEY: &str = "settings-v1";
 const MODULE_SETTINGS_KEY: &str = "modules-v1";
@@ -410,6 +412,57 @@ struct TurnState {
 
 enum TurnLoopOutcome {
     Complete(String),
+}
+
+fn serialized_len<T: Serialize>(value: &T) -> usize {
+    serde_json::to_vec(value).map(|bytes| bytes.len()).unwrap_or(usize::MAX)
+}
+
+fn trim_debug_trace(trace: &mut Vec<Value>) {
+    while trace.len() > 1 && serialized_len(trace) > MAX_DEBUG_TRACE_STORAGE_BYTES {
+        trace.remove(0);
+    }
+}
+
+fn push_debug_trace(trace: &mut Vec<Value>, entry: Value) {
+    trace.push(entry);
+    trim_debug_trace(trace);
+}
+
+fn trim_live_trace_details(trace: &mut Vec<Value>) {
+    if serialized_len(trace) <= MAX_LIVE_TRACE_STORAGE_BYTES {
+        return;
+    }
+    for entry in trace.iter_mut() {
+        if serialized_len(trace) <= MAX_LIVE_TRACE_STORAGE_BYTES {
+            break;
+        }
+        if let Some(object) = entry.as_object_mut() {
+            object.remove("detail");
+        }
+    }
+}
+
+fn strip_message_diagnostics(conversation: &mut Conversation) {
+    for message in &mut conversation.messages {
+        message.module_usage.clear();
+        message.response_elapsed_ms = 0;
+        message.debug_trace.clear();
+        message.live_trace.clear();
+    }
+}
+
+fn deferred_state_for_storage(state: &TurnState) -> TurnState {
+    let mut compact = state.clone();
+    strip_message_diagnostics(&mut compact.provider_conversation);
+    if let Some(current_user) = compact.pending.messages.last().cloned() {
+        compact.pending.messages = vec![current_user];
+    } else {
+        compact.pending.messages.clear();
+    }
+    trim_debug_trace(&mut compact.debug_trace);
+    trim_live_trace_details(&mut compact.live_trace);
+    compact
 }
 
 impl Default for ModuleSettingsState {
@@ -1423,7 +1476,8 @@ fn save_deferred_turn<R: Read, W: Write>(
     next: &mut u64,
     state: &TurnState,
 ) -> Result<(), String> {
-    let raw = serde_json::to_string(state)
+    let compact = deferred_state_for_storage(state);
+    let raw = serde_json::to_string(&compact)
         .map_err(|error| format!("deferred turn state is invalid: {error}"))?;
     set_document(
         reader,
@@ -1450,11 +1504,25 @@ fn load_deferred_turn<R: Read, W: Write>(
         &deferred_turn_key(conversation_id),
     )?
     .ok_or_else(|| "no deferred Marielle turn is waiting for this conversation".to_string())?;
-    let state: TurnState = serde_json::from_str(&raw)
+    let mut state: TurnState = serde_json::from_str(&raw)
         .map_err(|error| format!("deferred turn state is invalid: {error}"))?;
     if state.version != 1 || state.pending.id != conversation_id {
         return Err("deferred turn state is incompatible".to_string());
     }
+    let current_user = state.pending.messages.last().cloned();
+    let mut pending = load_conversation(reader, writer, next, conversation_id)?;
+    if let Some(message) = current_user {
+        let already_present = pending.messages.iter().any(|existing| {
+            existing.role == message.role
+                && existing.created_at == message.created_at
+                && existing.text == message.text
+        });
+        if !already_present {
+            pending.messages.push(message);
+        }
+    }
+    pending.updated_at = state.pending.updated_at.max(pending.updated_at);
+    state.pending = pending;
     Ok(state)
 }
 
@@ -2902,7 +2970,7 @@ fn run_provider_turn<R: Read, W: Write>(
                     return Err(error);
                 }
                 if debug_mode {
-                    state.debug_trace.push(json!({
+                    push_debug_trace(&mut state.debug_trace, json!({
                         "kind":"providerError",
                         "iteration":iteration,
                         "error":error,
@@ -2966,7 +3034,7 @@ fn run_provider_turn<R: Read, W: Write>(
             },
         )?);
         if let Some(input) = trace_input {
-            state.debug_trace.push(json!({
+            push_debug_trace(&mut state.debug_trace, json!({
                 "kind":"provider",
                 "iteration":iteration,
                 "elapsedMs":provider_elapsed_ms,
@@ -3070,7 +3138,7 @@ fn run_provider_turn<R: Read, W: Write>(
                 },
             )?);
             if debug_mode {
-                state.debug_trace.push(json!({
+                push_debug_trace(&mut state.debug_trace, json!({
                     "kind":"module",
                     "iteration":iteration,
                     "moduleId":intercept.module.manifest.id,
@@ -3124,6 +3192,8 @@ fn finish_turn<R: Read, W: Write>(
     mut state: TurnState,
     answer: String,
 ) -> Result<Value, String> {
+    trim_debug_trace(&mut state.debug_trace);
+    trim_live_trace_details(&mut state.live_trace);
     let intercept_responses = enabled
         .iter()
         .any(|module| modules::has_permission(module, "responses.intercept"));
@@ -4153,6 +4223,74 @@ mod tests {
         assert!(!valid_deferred_token(""));
         assert!(!valid_deferred_token("contains spaces"));
         assert!(!valid_deferred_token(&"x".repeat(257)));
+    }
+
+    #[test]
+    fn trace_storage_bounds_drop_old_debug_entries_and_live_details() {
+        let large = "x".repeat(MAX_DEBUG_TRACE_STORAGE_BYTES);
+        let mut debug = vec![json!({"old":large}), json!({"new":"kept"})];
+        trim_debug_trace(&mut debug);
+        assert_eq!(debug.len(), 1);
+        assert_eq!(debug[0]["new"], "kept");
+
+        let detail = "y".repeat(MAX_LIVE_TRACE_STORAGE_BYTES);
+        let mut live = vec![
+            json!({"kind":"provider","label":"one","detail":detail}),
+            json!({"kind":"turn","label":"two","state":"finished"})
+        ];
+        trim_live_trace_details(&mut live);
+        assert!(live[0].get("detail").is_none());
+        assert_eq!(live[0]["label"], "one");
+        assert_eq!(live[1]["label"], "two");
+    }
+
+    #[test]
+    fn deferred_storage_keeps_only_current_pending_message() {
+        let message = Message {
+            role: "user".to_string(),
+            text: "current".to_string(),
+            provider_text: None,
+            created_at: 2,
+            attachment_ids: Vec::new(),
+            module_usage: Vec::new(),
+            response_elapsed_ms: 0,
+            debug_trace: Vec::new(),
+            live_trace: Vec::new(),
+        };
+        let older = Message {
+            created_at: 1,
+            text: "older".to_string(),
+            ..message.clone()
+        };
+        let conversation = Conversation {
+            version: 1,
+            id: "conv-test".to_string(),
+            title: "Test".to_string(),
+            created_at: 1,
+            updated_at: 2,
+            messages: vec![older, message.clone()],
+        };
+        let state = TurnState {
+            version: 1,
+            pending: conversation.clone(),
+            provider_conversation: conversation,
+            module_usage: Vec::new(),
+            debug_trace: Vec::new(),
+            live_trace: Vec::new(),
+            iteration: 1,
+            started_at: 1,
+            model: "test".to_string(),
+            system_prompt: "test".to_string(),
+            callbacks: Vec::new(),
+            continuations: Vec::new(),
+            original_error: String::new(),
+        };
+        let compact = deferred_state_for_storage(&state);
+        assert_eq!(compact.pending.messages.len(), 1);
+        assert_eq!(compact.pending.messages[0].text, "current");
+        assert!(compact.provider_conversation.messages.iter().all(|item| {
+            item.debug_trace.is_empty() && item.live_trace.is_empty() && item.module_usage.is_empty()
+        }));
     }
 
     #[test]
