@@ -36,7 +36,7 @@ button:hover:not(:disabled){background:var(--remotehand-button-hover,#2a3542)}bu
 .message-attachments,.attachment-tray{display:flex;gap:6px;flex-wrap:wrap}.message-attachments{margin:8px 0 2px}.message-attachment-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(126px,160px));gap:7px;width:min(100%,680px)}.message-attachment-card{min-width:0;height:144px;padding:0;border:1px solid var(--remotehand-border,#34404d);border-radius:8px;background:var(--remotehand-surface-raised,#171f28);overflow:hidden;text-align:left}.message-attachment-card.image{cursor:pointer}.message-attachment-visual{height:112px;display:grid;place-items:center;position:relative;color:var(--remotehand-muted-text,#9aa8b8);background:var(--remotehand-background,#0f141a);overflow:hidden}.message-attachment-visual img{width:100%;height:100%;object-fit:cover}.message-file-icon{width:48px;height:58px;position:relative;display:grid;place-items:center}.message-file-icon svg{width:42px;height:50px;opacity:.82}.message-file-ext{position:absolute;left:50%;bottom:8px;transform:translateX(-50%);font-size:10px;font-weight:700;letter-spacing:.04em;color:var(--remotehand-text,#edf3f8)}.message-attachment-name{height:32px;padding:7px 8px;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.attachment-pill{display:flex;align-items:center;gap:6px;max-width:260px;padding:5px 7px;border:1px solid var(--remotehand-border,#34404d);border-radius:7px;background:var(--remotehand-surface-raised,#171f28);color:var(--remotehand-muted-text,#b4bec9);font-size:11px}.attachment-pill-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.attachment-remove{border:0;background:transparent;padding:0 2px;color:var(--remotehand-muted-text,#9aa8b8)}
 .streaming-caret::after{content:"";display:inline-block;width:7px;height:15px;margin-left:3px;vertical-align:-2px;background:var(--remotehand-accent,#79a9e8);animation:blink .8s steps(1) infinite}@keyframes blink{50%{opacity:0}}.thinking-state{font-style:italic;color:var(--remotehand-muted-text,#9aa8b8)}.thinking-state.streaming-caret::after{display:none}.thinking-dots span{display:inline-block;animation:thinking-dot 1.2s infinite both}.thinking-dots span:nth-child(2){animation-delay:.2s}.thinking-dots span:nth-child(3){animation-delay:.4s}@keyframes thinking-dot{0%,20%{opacity:.2}50%{opacity:1}80%,100%{opacity:.2}}
 .composer-shell{padding:10px max(16px,calc((100% - 900px)/2)) 14px;background:linear-gradient(transparent,var(--remotehand-background,#0f141a) 26%)}.attachment-tray{padding:0 2px 7px}.pending-attachment-card{position:relative;width:116px;height:108px;border:1px solid var(--remotehand-border,#34404d);border-radius:8px;background:var(--remotehand-surface-raised,#171f28);overflow:hidden}.pending-attachment-visual{height:78px;display:grid;place-items:center;background:var(--remotehand-background,#0f141a);color:var(--remotehand-muted-text,#9aa8b8);overflow:hidden}.pending-attachment-visual img{width:100%;height:100%;object-fit:cover}.pending-attachment-name{height:30px;padding:6px 7px;font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pending-attachment-remove{position:absolute;right:4px;top:4px;width:22px;height:22px;padding:0;border-radius:50%;display:grid;place-items:center;background:var(--remotehand-surface,#121820);border-color:var(--remotehand-border,#485665);z-index:2}.composer{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:end;gap:8px;padding:8px;border:1px solid var(--remotehand-border,#35404c);border-radius:12px;background:var(--remotehand-surface-raised,#171f28);box-shadow:0 8px 28px rgba(0,0,0,.16)}
-.composer textarea{resize:none;min-height:42px;max-height:180px;border:0;outline:0;background:transparent;padding:10px 9px}.send,.attach-button{width:40px;height:40px;padding:0;border-radius:9px}.send{background:var(--remotehand-accent-surface,#234266);border-color:var(--remotehand-accent-border,#5a84b3);font-size:18px}.attach-button{font-size:18px}
+.composer textarea{resize:none;min-height:42px;max-height:180px;border:0;outline:0;background:transparent;padding:10px 9px}.send,.attach-button{width:40px;height:40px;padding:0;border-radius:9px}.send{background:var(--remotehand-accent-surface,#234266);border-color:var(--remotehand-accent-border,#5a84b3);font-size:18px}.send.stop{background:var(--remotehand-danger-surface,#4a2428);border-color:var(--remotehand-danger-border,#9a4d55);color:var(--remotehand-danger-text,#ffb0b0)}.attach-button{font-size:18px}
 .attach-wrap{position:relative}.attach-menu{position:absolute;left:0;bottom:48px;width:205px;padding:5px;border:1px solid var(--remotehand-border,#35404c);border-radius:9px;background:var(--remotehand-surface,#121820);box-shadow:0 10px 28px rgba(0,0,0,.35);z-index:25}.attach-menu button{display:block;width:100%;text-align:left;border-color:transparent;background:transparent;padding:8px}
 .status-row{display:flex;align-items:center;gap:8px;padding:5px 4px 0;min-height:24px}.status{flex:1;min-width:0;font-size:11px;color:var(--remotehand-muted-text,#8795a4);padding:0;min-height:19px}.last-trace-button{flex:0 0 auto;padding:3px 7px;font-size:10px;border-radius:6px}.context-usage{padding:3px 4px 0}.context-usage-head{display:flex;justify-content:space-between;gap:12px;font-size:10px;color:var(--remotehand-muted-text,#8795a4);white-space:nowrap}.context-usage-track{height:3px;margin-top:4px;border-radius:999px;overflow:hidden;background:var(--remotehand-border,#35404c)}.context-usage-fill{height:100%;width:0;border-radius:inherit;background:var(--remotehand-accent,#79a9e8);transition:width .25s ease}.context-usage.warning .context-usage-fill{background:var(--remotehand-warning,#d7a84a)}.context-usage.critical .context-usage-fill{background:var(--remotehand-danger-text,#ff9d9d)}
 .locked{position:absolute;inset:0;background:var(--remotehand-background,#0f141a);display:grid;place-items:center;z-index:30}.lock-card{text-align:center;max-width:420px;padding:28px}.lock-card h2{margin:0 0 8px}.first-run{position:absolute;inset:0;background:var(--remotehand-background,#0f141a);display:grid;place-items:center;z-index:35;padding:24px}.first-run-card{width:min(520px,100%);padding:28px;background:var(--remotehand-surface,#121820);border:1px solid var(--remotehand-border,#35404c);border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.35)}.first-run-card .brand-mark{margin:0 auto 14px}.first-run-card h2{text-align:center;margin:0 0 8px}.first-run-card>p{text-align:center;margin:0 0 22px;color:var(--remotehand-muted-text,#9aa8b8)}.first-run-actions{display:flex;justify-content:flex-end;margin-top:16px}.first-run-note{margin-top:10px;font-size:11px;color:var(--remotehand-muted-text,#9aa8b8)}
@@ -135,7 +135,7 @@ button:hover:not(:disabled){background:var(--remotehand-button-hover,#2a3542)}bu
             </div>
           </div>
           <div class="module-security-note">
-            <strong>Marielle Module API v1 security model</strong>
+            <strong>Marielle Module API security model</strong>
             <span>Marielle validates manifests, permissions, compatibility, and IPC framing. Module executables run out of process through the Module Host.</span>
           </div>
           <div id="moduleList" class="module-list"></div>
@@ -177,7 +177,7 @@ button:hover:not(:disabled){background:var(--remotehand-button-hover,#2a3542)}bu
 <script>
 const $=id=>document.getElementById(id);
 const chatList=$("chatList"),messages=$("messages"),composer=$("composer"),sendButton=$("sendButton"),statusEl=$("status"),lastTraceButton=$("lastTraceButton"),locked=$("locked"),lockStatus=$("lockStatus"),settingsModal=$("settingsModal"),settingsModel=$("settingsModel"),readAloudVoice=$("readAloudVoice"),voiceStatus=$("voiceStatus"),instructions=$("instructions"),debugMode=$("debugMode"),debugModal=$("debugModal"),debugBody=$("debugBody"),debugCopy=$("debugCopy"),attachmentTray=$("attachmentTray"),attachMenu=$("attachMenu"),attachmentsModal=$("attachmentsModal"),libraryGrid=$("libraryGrid"),libraryStatus=$("libraryStatus"),attachmentSearch=$("attachmentSearch"),previewModal=$("previewModal"),previewBody=$("previewBody"),previewName=$("previewName"),sidebarToggle=$("sidebarToggle"),sidebarBackdrop=$("sidebarBackdrop"),firstRun=$("firstRun"),firstRunApiKey=$("firstRunApiKey"),firstRunStatus=$("firstRunStatus"),firstRunSave=$("firstRunSave"),contextUsage=$("contextUsage"),contextUsageText=$("contextUsageText"),contextUsageFill=$("contextUsageFill"),moduleList=$("moduleList"),moduleStatus=$("moduleStatus");
-let state={bootstrapped:false,apiKeyConfigured:false,settings:{selectedModel:"",sidebarCollapsed:false,readAloudVoice:"",debugMode:false},userInstructions:"",conversations:[],current:null,models:[],attachments:[],modules:[],pendingAttachmentIds:[],sending:false,context:{inputTokens:0,loading:false,available:true}};
+let state={bootstrapped:false,apiKeyConfigured:false,settings:{selectedModel:"",sidebarCollapsed:false,readAloudVoice:"",debugMode:false},userInstructions:"",conversations:[],current:null,models:[],attachments:[],modules:[],pendingAttachmentIds:[],sending:false,cancelRequested:false,deferredTimer:null,deferredWake:null,context:{inputTokens:0,loading:false,available:true}};
 let streamNode=null,streamText="",librarySelection=new Set(),speakingButton=null,previewCache=new Map(),currentDebugTraceText="",lastErrorTrace=[],lastErrorTraceElapsedMs=0;
 
 function escapeHtml(value){return String(value).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
@@ -566,26 +566,90 @@ async function loadLibraryPreviews(){
 function attachLibrarySelection(){
   const selected=[...librarySelection].filter(id=>attachmentById(id)).slice(0,5);state.pendingAttachmentIds=selected;renderPendingAttachments();closeAttachmentLibrary();composer.focus()
 }
+function setTurnBusy(busy){
+  state.sending=!!busy;
+  composer.disabled=state.sending;
+  $("attachButton").disabled=state.sending;
+  sendButton.disabled=false;
+  sendButton.classList.toggle("stop",state.sending);
+  sendButton.innerHTML=state.sending?ICONS.stop:"↑";
+  sendButton.title=state.sending?"Stop":"Send";
+  sendButton.setAttribute("aria-label",state.sending?"Stop":"Send");
+}
+function clearDeferredTimer(){
+  if(state.deferredTimer!==null){clearTimeout(state.deferredTimer);state.deferredTimer=null}
+  state.deferredWake=null;
+}
+function waitForDeferred(ms){
+  clearDeferredTimer();
+  const delay=Math.max(0,Math.min(Number(ms)||0,24*60*60*1000));
+  return new Promise(resolve=>{
+    state.deferredWake=resolve;
+    state.deferredTimer=setTimeout(()=>{state.deferredTimer=null;state.deferredWake=null;resolve("resume")},delay);
+  });
+}
+async function stopActiveTurn(){
+  if(!state.sending)return;
+  state.cancelRequested=true;
+  const wake=state.deferredWake;
+  clearDeferredTimer();
+  if(wake)wake("cancel");
+  sendButton.disabled=true;
+  setStatus("Stopping…");
+  try{
+    if(state.current)await request("chat.cancel",{conversationId:state.current.id});
+  }catch(error){
+    setStatus(String(error));
+  }
+}
+async function completeDeferredTurn(result){
+  let current=result;
+  while(current&&current.deferred){
+    setStatus(current.status||"Waiting for module continuation…");
+    const action=await waitForDeferred(current.retryAfterMs);
+    if(action==="cancel"||state.cancelRequested)return null;
+    setStatus("Resuming…");
+    current=await request("chat.resume",{conversationId:state.current.id});
+  }
+  return current;
+}
 async function send(){
   const draftText=composer.value;const text=draftText.trim();const draftIds=[...state.pendingAttachmentIds];
   if((!text&&!draftIds.length)||state.sending)return;
   if(!state.apiKeyConfigured){openSettings();$("apiKey").focus();return}
   if(!state.settings.selectedModel){setStatus("Select a Gemini model first.");return}
+  state.cancelRequested=false;
   try{
     clearLastErrorTrace();
-    await ensureConversation();state.sending=true;sendButton.disabled=true;$("attachButton").disabled=true;
+    await ensureConversation();setTurnBusy(true);
     const sendPromise=request("chat.send",{conversationId:state.current.id,text,attachmentIds:draftIds});
     if(messages.querySelector(".empty"))messages.innerHTML="";
     addMessage("user",text,draftIds,false,true);streamText="";addMessage("assistant","",[],true,true);
     composer.value="";state.pendingAttachmentIds=[];renderPendingAttachments();resizeComposer();setStatus("");
-    const result=await sendPromise;
+    let result=await sendPromise;
+    if(state.cancelRequested&&result&&result.deferred){
+      try{await request("chat.cancel",{conversationId:state.current.id})}catch(ignore){}
+      result=null;
+    }else{
+      result=await completeDeferredTurn(result);
+    }
+    if(state.cancelRequested||!result){
+      if(streamNode){streamNode.classList.remove("streaming-caret");if(!streamText)streamNode.textContent=""}
+      try{if(state.current)await loadConversation(state.current.id)}catch(ignore){}
+      setStatus("Stopped.");
+      return;
+    }
     state.current=result.conversation;renderMessages();renderHeader();await refreshConversationList();setStatus("");await refreshContextUsage();
   }catch(error){
     const errorMessage=String(error);
     if(streamNode){streamNode.classList.remove("streaming-caret");if(!streamText)streamNode.textContent=""}
     try{if(state.current)await loadConversation(state.current.id)}catch(ignore){}
-    composer.value=draftText;state.pendingAttachmentIds=draftIds.filter(id=>attachmentById(id));renderPendingAttachments();resizeComposer();setStatus(errorMessage);
-  }finally{state.sending=false;sendButton.disabled=false;$("attachButton").disabled=false;composer.focus()}
+    if(!state.cancelRequested){
+      composer.value=draftText;state.pendingAttachmentIds=draftIds.filter(id=>attachmentById(id));renderPendingAttachments();resizeComposer();setStatus(errorMessage);
+    }
+  }finally{
+    clearDeferredTimer();state.cancelRequested=false;setTurnBusy(false);composer.focus();
+  }
 }
 function renderModules(){
   moduleList.innerHTML="";
@@ -665,7 +729,10 @@ window.remotehand.onEvent("marielle.module.activity",payload=>{
   scrollBottom();
 });
 window.remotehand.onEvent("marielle.chat.done",payload=>{if(state.current&&payload&&payload.conversationId===state.current.id&&streamNode)streamNode.classList.remove("streaming-caret")});
-window.remotehand.onEvent("marielle.chat.error",payload=>{if(!state.sending)return;setStatus(payload&&payload.message?payload.message:"Marielle request failed.");if(payload&&Array.isArray(payload.debugTrace)&&payload.debugTrace.length)rememberLastErrorTrace(payload.debugTrace,payload.responseElapsedMs);else clearLastErrorTrace()});
+window.remotehand.onEvent("marielle.chat.deferred",payload=>{if(!state.sending||!state.current||!payload||payload.conversationId!==state.current.id)return;setStatus(payload.status||"Waiting for module continuation…");if(streamNode&&!streamText)setThinkingIndicator(payload.status||"Waiting for module continuation")});
+window.remotehand.onEvent("marielle.chat.resumed",payload=>{if(!state.sending||!state.current||!payload||payload.conversationId!==state.current.id)return;setStatus("Resuming…");if(streamNode&&!streamText)setThinkingIndicator("Marielle is thinking")});
+window.remotehand.onEvent("marielle.chat.cancelled",payload=>{if(state.current&&payload&&payload.conversationId===state.current.id)setStatus("Stopped.")});
+window.remotehand.onEvent("marielle.chat.error",payload=>{if(!state.sending)return;setStatus(payload&&payload.message?payload.message:"Marielle request failed.");if(payload&&Array.isArray(payload.debugTrace)&&payload.debugTrace.length)rememberLastErrorTrace(payload.debugTrace,payload.responseElapsedMs)});
 window.remotehand.onEvent("files.drop",async payload=>{if(state.sending||!payload||!Array.isArray(payload.paths))return;attachMenu.hidden=true;for(const path of payload.paths){if(state.pendingAttachmentIds.length>=5)break;try{setStatus("Adding dropped attachment…");await addDroppedPath(path)}catch(error){setStatus(String(error));return}}setStatus("")});
 window.remotehand.onEvent("vault.status",payload=>{if(payload&&payload.unlocked===false){stopSpeaking();previewCache.clear();closeImagePreview();state.bootstrapped=false;state.current=null;state.conversations=[];state.models=[];state.attachments=[];state.modules=[];state.pendingAttachmentIds=[];state.apiKeyConfigured=false;state.context={inputTokens:0,loading:false,available:true};renderContextUsage();messages.innerHTML="";chatList.innerHTML="";composer.value="";renderPendingAttachments();settingsModal.hidden=true;debugModal.hidden=true;attachmentsModal.hidden=true;firstRun.hidden=true;locked.hidden=false;lockStatus.textContent="Vault locked. Open it again to continue."}});
 
@@ -694,7 +761,7 @@ readAloudVoice.onchange=()=>{const voices=availableVoices(),voice=voices.find(it
 composer.addEventListener("input",resizeComposer);
 composer.addEventListener("paste",pasteComposerAttachments);
 composer.addEventListener("keydown",event=>{if(event.key==="Enter"&&!event.shiftKey){event.preventDefault();send()}});
-sendButton.onclick=send;
+sendButton.onclick=()=>state.sending?stopActiveTurn():send();
 document.addEventListener("keydown",event=>{if(event.key==="Escape"){attachMenu.hidden=true;if(!previewModal.hidden)closeImagePreview();else if(!attachmentsModal.hidden)closeAttachmentLibrary();else if(!settingsModal.hidden)closeSettings()}});
 bootstrap();
 </script>
