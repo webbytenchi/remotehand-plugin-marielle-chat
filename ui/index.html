@@ -244,7 +244,7 @@ function restoreActivePanelSession(){
   locked.hidden=true;firstRun.hidden=true;updateSidebar();updateTraceSidebar();renderPendingAttachments();renderList();renderMessages();renderHeader();renderModules();setTurnBusy(true);
   if(activeSessionDraftText){if(messages.querySelector(".empty"))messages.innerHTML="";addMessage("user",activeSessionDraftText,activeSessionDraftIds,false,true);addMessage("assistant",streamText,[],true,true)}
   liveTraceEntries=Array.isArray(saved.liveTraceEntries)?saved.liveTraceEntries:[];liveTraceStartedAt=Number(saved.liveTraceStartedAt)||Date.now();liveTraceFinishedAt=Number(saved.liveTraceFinishedAt)||0;traceLog.innerHTML="";if(liveTraceEntries.length)liveTraceEntries.forEach(renderLiveTraceEntry);else traceLog.innerHTML='<div class="trace-empty">Reconnected. Waiting for activity…</div>';renderLiveTraceStats(saved.traceState||"Running");if(liveTraceTimer!==null)clearInterval(liveTraceTimer);liveTraceTimer=setInterval(()=>renderLiveTraceStats(),250);
-  setStatus("Reconnected to active turn…");return true;
+  setStatus("Reconnected to active turn…");setTimeout(()=>{void probeRestoredTurn()},0);return true;
 }
 async function recoverRestoredTurn(finalState){
   if(!restoredActiveTurn||!state.current)return;
@@ -254,6 +254,19 @@ async function recoverRestoredTurn(finalState){
     state.current=result.conversation;state.context.inputTokens=0;renderMessages();renderHeader();renderList();setStatus(finalState==="Error"?"Turn ended with an error.":"");await refreshContextUsage();
   }catch(error){setStatus(String(error))}
   finally{restoredActiveTurn=false;activeSessionDraftText="";activeSessionDraftIds=[];clearActivePanelSession();setTurnBusy(false)}
+}
+async function probeRestoredTurn(){
+  if(!restoredActiveTurn||!state.current)return;
+  const id=state.current.id;
+  try{
+    const result=await request("chat.status",{conversationId:id});
+    if(!restoredActiveTurn||!state.current||state.current.id!==id)return;
+    if(result&&result.active&&result.state==="deferred"){
+      setStatus(result.status||"Waiting for module continuation…");traceState.textContent="Waiting";saveActivePanelSession();
+      await resumeRestoredDeferred(result);return;
+    }
+    await recoverRestoredTurn(traceState.textContent==="Error"?"Error":"Complete");
+  }catch(error){if(restoredActiveTurn)setStatus(String(error))}
 }
 async function resumeRestoredDeferred(payload){
   if(!restoredActiveTurn||!state.current)return;
@@ -885,7 +898,7 @@ window.remotehand.onEvent("marielle.module.activity",payload=>{
   scrollBottom();
 });
 window.remotehand.onEvent("marielle.chat.done",payload=>{if(state.current&&payload&&payload.conversationId===state.current.id){if(streamNode)streamNode.classList.remove("streaming-caret");finishLiveTrace("Complete");saveActivePanelSession();if(restoredActiveTurn)void recoverRestoredTurn("Complete")}});
-window.remotehand.onEvent("marielle.chat.deferred",payload=>{if(!state.sending||!state.current||!payload||payload.conversationId!==state.current.id)return;setStatus(payload.status||"Waiting for module continuation…");traceState.textContent="Waiting";if(streamNode&&!streamText)setThinkingIndicator(payload.status||"Waiting for module continuation");saveActivePanelSession();if(restoredActiveTurn)void resumeRestoredDeferred(payload)});
+window.remotehand.onEvent("marielle.chat.deferred",payload=>{if(!state.sending||!state.current||!payload||payload.conversationId!==state.current.id)return;setStatus(payload.status||"Waiting for module continuation…");traceState.textContent="Waiting";if(streamNode&&!streamText)setThinkingIndicator(payload.status||"Waiting for module continuation");saveActivePanelSession()});
 window.remotehand.onEvent("marielle.chat.resumed",payload=>{if(!state.sending||!state.current||!payload||payload.conversationId!==state.current.id)return;setStatus("Resuming…");traceState.textContent="Running";if(streamNode&&!streamText)setThinkingIndicator("Marielle is thinking");saveActivePanelSession()});
 window.remotehand.onEvent("marielle.chat.cancelled",payload=>{if(state.current&&payload&&payload.conversationId===state.current.id){setStatus("Stopped.");finishLiveTrace("Stopped");saveActivePanelSession();if(restoredActiveTurn)void recoverRestoredTurn("Stopped")}});
 window.remotehand.onEvent("marielle.chat.error",payload=>{if(!state.sending)return;setStatus(payload&&payload.message?payload.message:"Marielle request failed.");finishLiveTrace("Error");if(payload&&Array.isArray(payload.debugTrace)&&payload.debugTrace.length)rememberLastErrorTrace(payload.debugTrace,payload.responseElapsedMs);saveActivePanelSession();if(restoredActiveTurn)void recoverRestoredTurn("Error")});
