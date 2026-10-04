@@ -2422,7 +2422,9 @@ fn module_file_job(
         "write" | "append" => {
             require_module_file_permission(module, "files.write")?;
             let content = request.get("content").and_then(Value::as_str).unwrap_or("");
-            if content.chars().count() > MAX_MODULE_FILE_TEXT_CHARS {
+            if content.chars().count() > MAX_MODULE_FILE_TEXT_CHARS
+                || content.len() as u64 > MAX_MODULE_FILE_TOTAL_BYTES
+            {
                 return Err("module file content exceeds the write contract".to_string());
             }
             if let Some(parent) = path.parent() {
