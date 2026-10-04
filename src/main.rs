@@ -1500,8 +1500,7 @@ fn apply_before_send_modules<R: Read, W: Write>(
         }
 
         let mut job_result: Option<Value> = None;
-        let mut completed = false;
-        for _ in 0..modules::MAX_TOOL_ITERATIONS {
+        loop {
             let mut params = json!({
                 "conversationId":conversation_id,
                 "text":effective,
@@ -1547,16 +1546,7 @@ fn apply_before_send_modules<R: Read, W: Write>(
                 }
             }
 
-            completed = true;
             break;
-        }
-
-        if !completed {
-            return Err(format!(
-                "module {} before-send job loop exceeded {} iterations",
-                module.manifest.id,
-                modules::MAX_TOOL_ITERATIONS
-            ));
         }
     }
     Ok(effective)
@@ -2841,7 +2831,9 @@ fn dispatch<R: Read, W: Write>(
             let mut debug_trace: Vec<Value> = Vec::new();
             let answer_result = (|| -> Result<String, String> {
                 let mut final_answer = None;
-                for iteration in 0..modules::MAX_TOOL_ITERATIONS {
+                let mut iteration = 0usize;
+                loop {
+                    iteration += 1;
                     let system_prompt = effective_system_prompt(&private);
                     let provider_started = Instant::now();
                     let trace_input = if settings.debug_mode {
@@ -2873,7 +2865,7 @@ fn dispatch<R: Read, W: Write>(
                     if let Some(input) = trace_input {
                         debug_trace.push(json!({
                             "kind":"provider",
-                            "iteration":iteration + 1,
+                            "iteration":iteration,
                             "elapsedMs":provider_elapsed_ms,
                             "input":input,
                             "output":candidate
@@ -2937,7 +2929,7 @@ fn dispatch<R: Read, W: Write>(
                         if settings.debug_mode {
                             debug_trace.push(json!({
                                 "kind":"module",
-                                "iteration":iteration + 1,
+                                "iteration":iteration,
                                 "moduleId":intercept.module.manifest.id,
                                 "moduleName":intercept.module.manifest.name,
                                 "activity":activity,
@@ -2972,12 +2964,6 @@ fn dispatch<R: Read, W: Write>(
                             debug_trace: Vec::new(),
                         });
                         provider_conversation.updated_at = hidden_stamp;
-                        if iteration + 1 == modules::MAX_TOOL_ITERATIONS {
-                            return Err(format!(
-                                "Marielle module tool loop exceeded {} iterations",
-                                modules::MAX_TOOL_ITERATIONS
-                            ));
-                        }
                         continue;
                     }
 
