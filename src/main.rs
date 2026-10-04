@@ -2672,6 +2672,157 @@ fn deferred_wait(state: &TurnState) -> (u64, String) {
     (retry_after_ms, status_text)
 }
 
+fn resume_deferred_callbacks_in_place<R: Read, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    next: &mut u64,
+    enabled: &[modules::InstalledModule],
+    state: &mut TurnState,
+) -> Result<(), String> {
+    loop {
+        let (retry_after_ms, status_text) = deferred_wait(state);
+        if retry_after_ms > 0 {
+            thread::sleep(Duration::from_millis(retry_after_ms));
+        }
+
+        let now = now_ms();
+        let enabled_ids = enabled
+            .iter()
+            .map(|module| module.manifest.id.as_str())
+            .collect::<HashSet<_>>();
+        let mut remaining = Vec::new();
+        let callbacks = std::mem::take(&mut state.callbacks);
+
+        for callback in callbacks {
+            if callback.due_at > now {
+                remaining.push(callback);
+                continue;
+            }
+            if !enabled_ids.contains(callback.module_id.as_str()) {
+                return Err(format!(
+                    "deferred module {} is no longer enabled",
+                    callback.module_id
+                ));
+            }
+            let module = enabled
+                .iter()
+                .find(|module| module.manifest.id == callback.module_id)
+                .ok_or_else(|| format!("deferred module {} is unavailable", callback.module_id))?;
+            let result = modules::call_module(
+                module,
+                "turn.deferred",
+                json!({
+                    "conversationId":state.pending.id,
+                    "continuationToken":callback.token,
+                    "provider":"gemini",
+                    "originalError":state.original_error
+                }),
+            )?;
+            if result
+                .get("continueProvider")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+            {
+                if !modules::has_permission(module, "provider.continue") {
+                    return Err(format!(
+                        "module {} attempted to continue the provider without provider.continue",
+                        module.manifest.id
+                    ));
+                }
+                let continuation = result
+                    .get("continuationText")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .ok_or_else(|| {
+                        format!(
+                            "module {} requested provider continuation without continuationText",
+                            module.manifest.id
+                        )
+                    })?;
+                if continuation.chars().count() > modules::MAX_MODULE_HOOK_TEXT_CHARS {
+                    return Err(format!(
+                        "module {} returned an oversized deferred continuation",
+                        module.manifest.id
+                    ));
+                }
+                state.continuations.push(continuation.to_string());
+            }
+        }
+
+        state.callbacks = remaining;
+        if !state.callbacks.is_empty() {
+            save_deferred_turn(reader, writer, next, state)?;
+            let (retry_after_ms, status_text) = deferred_wait(state);
+            state.live_trace.push(emit_trace_entry(
+                writer,
+                &state.pending.id,
+                "deferred",
+                &status_text,
+                "waiting",
+                retry_after_ms,
+                json!({"retryAfterMs":retry_after_ms,"moduleCount":state.callbacks.len()}),
+                None,
+            )?);
+            emit_event(
+                writer,
+                "marielle.chat.deferred",
+                json!({
+                    "conversationId":state.pending.id,
+                    "retryAfterMs":retry_after_ms,
+                    "status":status_text
+                }),
+            )?;
+            continue;
+        }
+
+        if state.continuations.is_empty() {
+            let error = if state.original_error.trim().is_empty() {
+                "deferred provider error was not resumed by any module".to_string()
+            } else {
+                state.original_error.clone()
+            };
+            let _ = delete_deferred_turn(reader, writer, next, &state.pending.id);
+            return Err(error);
+        }
+
+        let continuation = state.continuations.join("\n\n");
+        let hidden_stamp = now_ms();
+        state.provider_conversation.messages.push(Message {
+            role: "user".to_string(),
+            text: continuation,
+            provider_text: None,
+            created_at: hidden_stamp,
+            attachment_ids: Vec::new(),
+            module_usage: Vec::new(),
+            response_elapsed_ms: 0,
+            debug_trace: Vec::new(),
+            live_trace: Vec::new(),
+        });
+        state.provider_conversation.updated_at = hidden_stamp;
+        state.continuations.clear();
+        state.original_error.clear();
+        let _ = delete_deferred_turn(reader, writer, next, &state.pending.id);
+
+        state.live_trace.push(emit_trace_entry(
+            writer,
+            &state.pending.id,
+            "deferred",
+            "Deferred continuation resumed",
+            "finished",
+            0,
+            json!({}),
+            None,
+        )?);
+        emit_event(
+            writer,
+            "marielle.chat.resumed",
+            json!({"conversationId":state.pending.id}),
+        )?;
+        return Ok(());
+    }
+}
+
 fn run_provider_turn<R: Read, W: Write>(
     reader: &mut R,
     writer: &mut W,
@@ -2789,10 +2940,14 @@ fn run_provider_turn<R: Read, W: Write>(
                         "status":status_text
                     }),
                 )?;
-                return Ok(TurnLoopOutcome::Deferred {
-                    retry_after_ms,
-                    status_text,
-                });
+                resume_deferred_callbacks_in_place(
+                    reader,
+                    writer,
+                    next,
+                    enabled,
+                    state,
+                )?;
+                continue;
             }
         };
 
