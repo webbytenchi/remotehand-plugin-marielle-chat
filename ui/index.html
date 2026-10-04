@@ -415,7 +415,7 @@ function setThinkingIndicator(label="Marielle is thinking"){
 function moduleActivityLabel(payload){
   const name=(payload&&typeof payload.moduleName==="string"&&payload.moduleName.trim())?payload.moduleName.trim():"a module";
   const activity=payload&&typeof payload.activity==="string"?payload.activity:"module";
-  const suffix=activity==="memory"?" memory":activity==="shell"?" shell":activity==="network"?" network":activity==="local"?" local tools":"";
+  const suffix=activity==="memory"?" memory":activity==="file"?" files":activity==="shell"?" shell":activity==="network"?" network":activity==="local"?" local tools":"";
   return "Marielle is using "+name+suffix;
 }
 function avatarIcon(role){
@@ -425,7 +425,7 @@ function avatarIcon(role){
   return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2a4 4 0 1 1 0 8 4 4 0 0 1 0-8Zm0 10c4.3 0 7.2 2.2 7.2 5.1 0 .8-.6 1.5-1.4 1.5H6.2c-.8 0-1.4-.7-1.4-1.5 0-2.9 2.9-5.1 7.2-5.1Z"/></svg>';
 }
 function activityDisplayName(activity){
-  return activity==="memory"?"memory":activity==="shell"?"shell":activity==="network"?"network":activity==="local"?"local tools":"module";
+  return activity==="memory"?"memory":activity==="file"?"files":activity==="shell"?"shell":activity==="network"?"network":activity==="local"?"local tools":"module";
 }
 function formatElapsed(ms){
   const value=Math.max(0,Number(ms)||0);
