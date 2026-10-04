@@ -2839,7 +2839,7 @@ fn dispatch<R: Read, W: Write>(
             let mut provider_conversation = pending.clone();
             let mut module_usage = Vec::new();
             let mut debug_trace: Vec<Value> = Vec::new();
-            let answer = {
+            let answer_result = (|| -> Result<String, String> {
                 let mut final_answer = None;
                 for iteration in 0..modules::MAX_TOOL_ITERATIONS {
                     let system_prompt = effective_system_prompt(&private);
@@ -2984,7 +2984,26 @@ fn dispatch<R: Read, W: Write>(
                     final_answer = Some(candidate);
                     break;
                 }
-                final_answer.ok_or_else(|| "provider produced no final response".to_string())?
+                final_answer.ok_or_else(|| "provider produced no final response".to_string())
+            })();
+            let answer = match answer_result {
+                Ok(answer) => answer,
+                Err(error) => {
+                    if settings.debug_mode {
+                        let response_elapsed_ms = response_started.elapsed().as_millis() as u64;
+                        let _ = emit_event(
+                            writer,
+                            "marielle.chat.error",
+                            json!({
+                                "conversationId":pending.id,
+                                "message":&error,
+                                "responseElapsedMs":response_elapsed_ms,
+                                "debugTrace":&debug_trace
+                            }),
+                        );
+                    }
+                    return Err(error);
+                }
             };
 
             if intercept_responses {
