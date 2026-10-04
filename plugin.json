@@ -1,7 +1,7 @@
 {
   "id": "remotehand.marielle-chat",
   "name": "RemoteHand Marielle Chat",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "apiVersion": 1,
   "author": "RemoteHand",
   "description": "Marielle, a Vault-backed AI chat assistant for RemoteHand.",
