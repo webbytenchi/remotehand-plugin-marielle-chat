@@ -219,10 +219,22 @@ function request(method,params={}){return window.remotehand.request(method,param
 function panelSessionSupported(){return !!(window.remotehand&&typeof window.remotehand.getSessionState==="function"&&typeof window.remotehand.setSessionState==="function")}
 function compactConversationForSession(conversation){
   if(!conversation)return null;
-  const messages=Array.isArray(conversation.messages)?conversation.messages.slice(-24).map(message=>({
-    role:message.role,text:String(message.text||"").slice(0,32768),attachmentIds:Array.isArray(message.attachmentIds)?message.attachmentIds:[],moduleUsage:Array.isArray(message.moduleUsage)?message.moduleUsage:[],responseElapsedMs:Number(message.responseElapsedMs)||0,debugTrace:Array.isArray(message.debugTrace)?message.debugTrace:[],liveTrace:Array.isArray(message.liveTrace)?message.liveTrace:[]
+  const messages=Array.isArray(conversation.messages)?conversation.messages.slice(-12).map(message=>({
+    role:message.role,
+    text:String(message.text||"").slice(0,8192),
+    attachmentIds:Array.isArray(message.attachmentIds)?message.attachmentIds.slice(0,5):[],
+    moduleUsage:Array.isArray(message.moduleUsage)?message.moduleUsage.slice(0,16):[],
+    responseElapsedMs:Number(message.responseElapsedMs)||0
   })):[];
-  return {...conversation,messages};
+  return {id:conversation.id,title:conversation.title||"",createdAt:conversation.createdAt,updatedAt:conversation.updatedAt,messages};
+}
+function compactLiveTraceForSession(entries){
+  return Array.isArray(entries)?entries.slice(-120).map(entry=>({
+    kind:entry.kind||"",label:String(entry.label||"").slice(0,160),state:entry.state||"",
+    elapsedMs:Number(entry.elapsedMs)||0,durationMs:Number(entry.durationMs)||0,
+    providerTurn:Number(entry.providerTurn)||0,moduleId:String(entry.moduleId||"").slice(0,128),
+    jobKind:String(entry.jobKind||"").slice(0,64)
+  })):[];
 }
 function saveActivePanelSession(){
   if(!panelSessionSupported()||!state.sending||!state.current)return;
@@ -231,7 +243,7 @@ function saveActivePanelSession(){
       version:1,active:true,conversationId:state.current.id,current:compactConversationForSession(state.current),
       settings:state.settings,apiKeyConfigured:!!state.apiKeyConfigured,attachments:state.attachments,modules:state.modules,
       draftText:activeSessionDraftText,draftIds:activeSessionDraftIds,streamText,
-      liveTraceEntries,liveTraceStartedAt,liveTraceFinishedAt,traceState:traceState.textContent||"Running"
+      liveTraceEntries:compactLiveTraceForSession(liveTraceEntries),liveTraceStartedAt,liveTraceFinishedAt,traceState:traceState.textContent||"Running"
     });
   }catch(ignore){}
 }
