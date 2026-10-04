@@ -430,16 +430,12 @@ fn push_debug_trace(trace: &mut Vec<Value>, entry: Value) {
 }
 
 fn trim_live_trace_details(trace: &mut Vec<Value>) {
-    if serialized_len(trace) <= MAX_LIVE_TRACE_STORAGE_BYTES {
-        return;
-    }
-    for entry in trace.iter_mut() {
-        if serialized_len(trace) <= MAX_LIVE_TRACE_STORAGE_BYTES {
-            break;
-        }
-        if let Some(object) = entry.as_object_mut() {
+    let mut index = 0usize;
+    while index < trace.len() && serialized_len(trace) > MAX_LIVE_TRACE_STORAGE_BYTES {
+        if let Some(object) = trace[index].as_object_mut() {
             object.remove("detail");
         }
+        index += 1;
     }
 }
 
