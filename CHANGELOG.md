@@ -2,6 +2,45 @@
 
 All notable changes to RemoteHand Marielle Chat are documented here.
 
+## `0.3.0` - 2026-10-04
+
+### Added
+
+- **Autonomous backend turn engine.** Marielle now owns long-running provider/module turns in the native backend instead of relying on the panel renderer to drive every continuation step.
+- **Marielle Module API v2.** Added provider-error inspection, deferred turn callbacks, and generic file-job permissions while retaining compatibility with Module API v1 manifests.
+- **Deferred module continuations.** Modules can request a bounded future continuation that Marielle resumes privately in the same turn.
+- **Native module file jobs.** Generic file operations now support `exists`, `list`, `read`, `mkdir`, `write`, `append`, and `patch` with explicit `files.read` / `files.write` permissions.
+- **Live Trace.** Active turns expose a live provider/module/job timeline independently of Debug mode; detailed sensitive payload capture remains opt-in.
+- **Backend turn status.** The panel can recover running/waiting/resuming/completed/failed/cancelled state after renderer remounts.
+
+### Improved
+
+- **Thin panel lifecycle.** The UI submits turns, renders events, and queries status after remount instead of owning the autonomous tool loop.
+- **Verified file mutations.** Native `mkdir`, `write`, `append`, and `patch` jobs return host-observed verification metadata.
+- **Recoverable file misses.** Expected cases such as missing files/directories or patch targets are returned as structured job results instead of aborting the whole turn.
+- **Large-control framing.** Trace, provider continuation, and module-control paths use bounded compaction so large but valid turns stay within host framing limits.
+- **Turn activity UX.** The composer disables during active work, Send becomes Stop, and running/waiting/resuming states remain visible through the turn.
+
+### Fixed
+
+- **Renderer-remount continuity.** Active backend turns no longer depend on one specific panel renderer instance remaining mounted.
+- **Large final/trace payload handling.** Oversized diagnostics are compacted before storage/transport instead of failing the visible reply path.
+- **Native file error handling.** Normal `notFound`, `targetNotFound`, permission, non-file, size, and UTF-8 failures can be surfaced to modules as structured results where appropriate.
+
+### Compatibility
+
+- Requires RemoteHand **v1.3.7 or newer** for host-owned panel session continuity and detached plugin calls.
+- Uses RemoteHand Plugin API **v1**.
+- Supports Marielle Module API **v1 and v2**; new v0.3.0 capabilities are exposed through API v2.
+- Existing conversations, Vault data, and installed API-v1 modules remain compatible.
+
+### Verification
+
+- Rust tests passed with **42 tests and 0 failures** on the final v0.3.0 feature branch.
+- Windows release packaging completed successfully.
+- Manual acceptance covered autonomous multi-step turns, deferred provider retry, live tracing, native file write/read/patch, structured missing-file recovery, and a multi-file browser-game build using native file jobs.
+- The generated Temple of Shadows browser game was opened and played successfully during runtime acceptance.
+
 ## `0.2.1` - 2026-10-03
 
 ### Fixed
