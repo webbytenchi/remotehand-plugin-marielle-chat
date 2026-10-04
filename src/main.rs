@@ -2830,7 +2830,6 @@ fn dispatch<R: Read, W: Write>(
             let mut module_usage = Vec::new();
             let mut debug_trace: Vec<Value> = Vec::new();
             let answer_result = (|| -> Result<String, String> {
-                let mut final_answer = None;
                 let mut iteration = 0usize;
                 loop {
                     iteration += 1;
@@ -2967,10 +2966,8 @@ fn dispatch<R: Read, W: Write>(
                         continue;
                     }
 
-                    final_answer = Some(candidate);
-                    break;
+                    return Ok(candidate);
                 }
-                final_answer.ok_or_else(|| "provider produced no final response".to_string())
             })();
             let answer = match answer_result {
                 Ok(answer) => answer,
