@@ -3506,6 +3506,10 @@ fn dispatch<R: Read, W: Write>(
         "chat.cancel" => {
             request_vault_access(reader, writer, next)?;
             let params: ConversationIdParams = parse_params(&request.params, "chat.cancel")?;
+            let deferred = load_deferred_turn(reader, writer, next, &params.conversation_id).ok();
+            if let Some(state) = deferred.as_ref() {
+                save_conversation(reader, writer, next, &state.pending)?;
+            }
             let cancelled = delete_deferred_turn(reader, writer, next, &params.conversation_id)?;
             if cancelled {
                 emit_event(
