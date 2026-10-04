@@ -410,7 +410,6 @@ struct TurnState {
 
 enum TurnLoopOutcome {
     Complete(String),
-    Deferred { retry_after_ms: u64, status_text: String },
 }
 
 impl Default for ModuleSettingsState {
@@ -2680,7 +2679,7 @@ fn resume_deferred_callbacks_in_place<R: Read, W: Write>(
     state: &mut TurnState,
 ) -> Result<(), String> {
     loop {
-        let (retry_after_ms, status_text) = deferred_wait(state);
+        let (retry_after_ms, _) = deferred_wait(state);
         if retry_after_ms > 0 {
             thread::sleep(Duration::from_millis(retry_after_ms));
         }
@@ -3617,14 +3616,6 @@ fn dispatch<R: Read, W: Write>(
                 Ok(TurnLoopOutcome::Complete(answer)) => {
                     finish_turn(reader, writer, next, &enabled, state, answer)
                 }
-                Ok(TurnLoopOutcome::Deferred { retry_after_ms, status_text }) => {
-                    Ok(json!({
-                        "deferred":true,
-                        "conversationId":state.pending.id,
-                        "retryAfterMs":retry_after_ms,
-                        "status":status_text
-                    }))
-                }
                 Err(error) => {
                     if settings.debug_mode {
                         let response_elapsed_ms = now_ms().saturating_sub(state.started_at);
@@ -3791,14 +3782,6 @@ fn dispatch<R: Read, W: Write>(
             ) {
                 Ok(TurnLoopOutcome::Complete(answer)) => {
                     finish_turn(reader, writer, next, &enabled, state, answer)
-                }
-                Ok(TurnLoopOutcome::Deferred { retry_after_ms, status_text }) => {
-                    Ok(json!({
-                        "deferred":true,
-                        "conversationId":state.pending.id,
-                        "retryAfterMs":retry_after_ms,
-                        "status":status_text
-                    }))
                 }
                 Err(error) => {
                     if settings.debug_mode {
