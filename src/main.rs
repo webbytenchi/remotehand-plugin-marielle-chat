@@ -3663,6 +3663,35 @@ fn dispatch<R: Read, W: Write>(
                 }
             }
         }
+        "chat.status" => {
+            request_vault_access(reader, writer, next)?;
+            let params: ConversationIdParams = parse_params(&request.params, "chat.status")?;
+            if !valid_conversation_id(&params.conversation_id) {
+                return Err("conversation id is invalid".to_string());
+            }
+            let raw = get_document(
+                reader,
+                writer,
+                next,
+                &deferred_turn_key(&params.conversation_id),
+            )?;
+            if let Some(raw) = raw {
+                let state: TurnState = serde_json::from_str(&raw)
+                    .map_err(|error| format!("deferred turn state is invalid: {error}"))?;
+                if state.version != 1 || state.pending.id != params.conversation_id {
+                    return Err("deferred turn state is incompatible".to_string());
+                }
+                let (retry_after_ms, status_text) = deferred_wait(&state);
+                Ok(json!({
+                    "active":true,
+                    "state":"deferred",
+                    "retryAfterMs":retry_after_ms,
+                    "status":status_text
+                }))
+            } else {
+                Ok(json!({"active":false,"state":"idle"}))
+            }
+        }
         "chat.cancel" => {
             request_vault_access(reader, writer, next)?;
             let params: ConversationIdParams = parse_params(&request.params, "chat.cancel")?;
