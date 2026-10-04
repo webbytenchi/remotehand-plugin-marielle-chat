@@ -31,6 +31,10 @@ const MAX_USER_INSTRUCTIONS_CHARS: usize = 32_000;
 const MAX_ATTACHMENTS_PER_MESSAGE: usize = 5;
 const MAX_ATTACHMENT_BYTES: u64 = 20 * 1024 * 1024;
 const MAX_ATTACHMENT_TOTAL_BYTES: u64 = 40 * 1024 * 1024;
+const PROVIDER_RETRY_ROUND_SECS: u64 = 10;
+const PROVIDER_RETRY_SAFETY_SECS: u64 = 10;
+const MAX_PROVIDER_RATE_LIMIT_RETRIES: usize = 3;
+const PROVIDER_RETRY_NUDGE: &str = "The provider retry delay has elapsed. Resume the interrupted task from the current state. Reuse work already completed, continue with the next necessary step, and do not repeat completed work.";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2222,6 +2226,33 @@ fn response_error(response: Response) -> String {
     }
 }
 
+fn provider_retry_seconds(error: &str) -> Option<f64> {
+    if !error.contains("429") {
+        return None;
+    }
+    let marker = "Please retry in ";
+    let start = error.find(marker)? + marker.len();
+    let value = error[start..]
+        .chars()
+        .take_while(|ch| ch.is_ascii_digit() || *ch == '.')
+        .collect::<String>();
+    if value.is_empty() {
+        return None;
+    }
+    let seconds = value.parse::<f64>().ok()?;
+    if !seconds.is_finite() || seconds < 0.0 {
+        return None;
+    }
+    Some(seconds)
+}
+
+fn provider_retry_delay_secs(error: &str) -> Option<u64> {
+    let requested = provider_retry_seconds(error)?;
+    let rounded = (requested / PROVIDER_RETRY_ROUND_SECS as f64).ceil()
+        * PROVIDER_RETRY_ROUND_SECS as f64;
+    Some((rounded as u64).saturating_add(PROVIDER_RETRY_SAFETY_SECS))
+}
+
 fn list_gemini_models(api_key: &str) -> Result<Vec<Value>, String> {
     let client = gemini_client()?;
     let headers = gemini_headers(api_key)?;
@@ -2850,16 +2881,56 @@ fn dispatch<R: Read, W: Write>(
                     } else {
                         None
                     };
-                    let candidate = stream_gemini(
-                        reader,
-                        writer,
-                        next,
-                        &api_key,
-                        &settings.selected_model,
-                        &system_prompt,
-                        &provider_conversation,
-                        !intercept_responses,
-                    )?;
+                    let mut provider_retry_count = 0usize;
+                    let candidate = loop {
+                        match stream_gemini(
+                            reader,
+                            writer,
+                            next,
+                            &api_key,
+                            &settings.selected_model,
+                            &system_prompt,
+                            &provider_conversation,
+                            !intercept_responses,
+                        ) {
+                            Ok(candidate) => break candidate,
+                            Err(error) => {
+                                let Some(delay_secs) = provider_retry_delay_secs(&error) else {
+                                    return Err(error);
+                                };
+                                if provider_retry_count >= MAX_PROVIDER_RATE_LIMIT_RETRIES {
+                                    return Err(format!(
+                                        "{error} Automatic provider retry limit reached after {} retries.",
+                                        MAX_PROVIDER_RATE_LIMIT_RETRIES
+                                    ));
+                                }
+                                provider_retry_count += 1;
+                                if settings.debug_mode {
+                                    debug_trace.push(json!({
+                                        "kind":"providerRetry",
+                                        "iteration":iteration,
+                                        "retry":provider_retry_count,
+                                        "requestedDelaySeconds":provider_retry_seconds(&error),
+                                        "delaySeconds":delay_secs,
+                                        "error":error
+                                    }));
+                                }
+                                thread::sleep(Duration::from_secs(delay_secs));
+                                let hidden_stamp = now_ms();
+                                provider_conversation.messages.push(Message {
+                                    role: "user".to_string(),
+                                    text: PROVIDER_RETRY_NUDGE.to_string(),
+                                    provider_text: None,
+                                    created_at: hidden_stamp,
+                                    attachment_ids: Vec::new(),
+                                    module_usage: Vec::new(),
+                                    response_elapsed_ms: 0,
+                                    debug_trace: Vec::new(),
+                                });
+                                provider_conversation.updated_at = hidden_stamp;
+                            }
+                        }
+                    };
                     let provider_elapsed_ms = provider_started.elapsed().as_millis() as u64;
                     if let Some(input) = trace_input {
                         debug_trace.push(json!({
@@ -3299,6 +3370,37 @@ mod tests {
         assert_eq!(value["responseElapsedMs"], 3800);
         assert_eq!(value["moduleUsage"][0]["elapsedMs"], 14);
         assert_eq!(value["debugTrace"][0]["jobElapsedMs"], 7);
+    }
+
+    #[test]
+    fn provider_retry_delay_rounds_up_and_adds_safety_buffer() {
+        let error = "Gemini API 429 Too Many Requests: Please retry in 40.504965726s.";
+        assert_eq!(provider_retry_seconds(error), Some(40.504965726));
+        assert_eq!(provider_retry_delay_secs(error), Some(60));
+    }
+
+    #[test]
+    fn provider_retry_delay_handles_short_and_exact_boundaries() {
+        assert_eq!(
+            provider_retry_delay_secs("Gemini API 429: Please retry in 3.2s."),
+            Some(20)
+        );
+        assert_eq!(
+            provider_retry_delay_secs("Gemini API 429: Please retry in 60s."),
+            Some(70)
+        );
+    }
+
+    #[test]
+    fn provider_retry_delay_ignores_non_retryable_errors() {
+        assert_eq!(
+            provider_retry_delay_secs("Gemini API 500 Internal Server Error"),
+            None
+        );
+        assert_eq!(
+            provider_retry_delay_secs("Gemini API 429 Too Many Requests"),
+            None
+        );
     }
 
     #[test]
