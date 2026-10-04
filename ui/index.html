@@ -192,7 +192,7 @@ button:hover:not(:disabled){background:var(--remotehand-button-hover,#2a3542)}bu
 const $=id=>document.getElementById(id);
 const chatList=$("chatList"),messages=$("messages"),composer=$("composer"),sendButton=$("sendButton"),statusEl=$("status"),lastTraceButton=$("lastTraceButton"),traceToggle=$("traceToggle"),traceSidebar=$("traceSidebar"),traceCopy=$("traceCopy"),traceClose=$("traceClose"),traceLog=$("traceLog"),traceState=$("traceState"),traceElapsed=$("traceElapsed"),traceProviderCount=$("traceProviderCount"),traceModuleCount=$("traceModuleCount"),traceJobCount=$("traceJobCount"),traceDeferredCount=$("traceDeferredCount"),locked=$("locked"),lockStatus=$("lockStatus"),settingsModal=$("settingsModal"),settingsModel=$("settingsModel"),readAloudVoice=$("readAloudVoice"),voiceStatus=$("voiceStatus"),instructions=$("instructions"),debugMode=$("debugMode"),debugModal=$("debugModal"),debugBody=$("debugBody"),debugCopy=$("debugCopy"),attachmentTray=$("attachmentTray"),attachMenu=$("attachMenu"),attachmentsModal=$("attachmentsModal"),libraryGrid=$("libraryGrid"),libraryStatus=$("libraryStatus"),attachmentSearch=$("attachmentSearch"),previewModal=$("previewModal"),previewBody=$("previewBody"),previewName=$("previewName"),sidebarToggle=$("sidebarToggle"),sidebarBackdrop=$("sidebarBackdrop"),firstRun=$("firstRun"),firstRunApiKey=$("firstRunApiKey"),firstRunStatus=$("firstRunStatus"),firstRunSave=$("firstRunSave"),contextUsage=$("contextUsage"),contextUsageText=$("contextUsageText"),contextUsageFill=$("contextUsageFill"),moduleList=$("moduleList"),moduleStatus=$("moduleStatus");
 let state={bootstrapped:false,apiKeyConfigured:false,settings:{selectedModel:"",sidebarCollapsed:false,readAloudVoice:"",debugMode:false,traceSidebarOpen:false},userInstructions:"",conversations:[],current:null,models:[],attachments:[],modules:[],pendingAttachmentIds:[],sending:false,cancelRequested:false,deferredTimer:null,deferredWake:null,context:{inputTokens:0,loading:false,available:true}};
-let streamNode=null,streamText="",librarySelection=new Set(),speakingButton=null,previewCache=new Map(),currentDebugTraceText="",lastErrorTrace=[],lastErrorTraceElapsedMs=0,liveTraceEntries=[],liveTraceStartedAt=0,liveTraceFinishedAt=0,liveTraceFollow=true,liveTraceTimer=null,restoredActiveTurn=false,activeSessionDraftText="",activeSessionDraftIds=[];
+let streamNode=null,streamText="",librarySelection=new Set(),speakingButton=null,previewCache=new Map(),currentDebugTraceText="",lastErrorTrace=[],lastErrorTraceElapsedMs=0,liveTraceEntries=[],liveTraceStartedAt=0,liveTraceFinishedAt=0,liveTraceFollow=true,liveTraceTimer=null,restoredActiveTurn=false,activeSessionDraftText="",activeSessionDraftIds=[],activeDetachedCallId="";
 
 function escapeHtml(value){return String(value).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 const ICONS={
@@ -216,7 +216,30 @@ function clearLastErrorTrace(){lastErrorTrace=[];lastErrorTraceElapsedMs=0;lastT
 function rememberLastErrorTrace(trace,responseElapsedMs){lastErrorTrace=Array.isArray(trace)?trace:[];lastErrorTraceElapsedMs=Number(responseElapsedMs)||0;lastTraceButton.hidden=!lastErrorTrace.length}
 function showLastErrorTrace(){if(lastErrorTrace.length)openDebugTrace(lastErrorTrace,lastErrorTraceElapsedMs)}
 function request(method,params={}){return window.remotehand.request(method,params)}
+function detachedRequestSupported(){return !!(window.remotehand&&typeof window.remotehand.startRequest==="function"&&typeof window.remotehand.requestStatus==="function"&&typeof window.remotehand.forgetRequest==="function")}
 function panelSessionSupported(){return !!(window.remotehand&&typeof window.remotehand.getSessionState==="function"&&typeof window.remotehand.setSessionState==="function")}
+function sleep(ms){return new Promise(resolve=>setTimeout(resolve,ms))}
+async function awaitDetachedCall(callId){
+  if(!callId)throw new Error("Detached Marielle call id is missing.");
+  while(true){
+    const status=await window.remotehand.requestStatus(callId);
+    if(status&&status.status==="running"){await sleep(200);continue}
+    try{await window.remotehand.forgetRequest(callId)}catch(ignore){}
+    if(activeDetachedCallId===callId)activeDetachedCallId="";
+    saveActivePanelSession();
+    if(status&&status.status==="completed")return status.result;
+    if(status&&status.status==="failed")throw new Error(status.error||"Detached Marielle request failed.");
+    throw new Error("Detached Marielle request returned an invalid status.");
+  }
+}
+async function runTurnRequest(method,params){
+  if(!detachedRequestSupported())return request(method,params);
+  const started=await window.remotehand.startRequest(method,params);
+  if(!started||typeof started.callId!=="string"||!started.callId)throw new Error("RemoteHand did not return a detached call id.");
+  activeDetachedCallId=started.callId;
+  saveActivePanelSession();
+  return awaitDetachedCall(activeDetachedCallId);
+}
 function compactConversationForSession(conversation){
   if(!conversation)return null;
   const messages=Array.isArray(conversation.messages)?conversation.messages.slice(-12).map(message=>({
@@ -242,7 +265,7 @@ function saveActivePanelSession(){
     window.remotehand.setSessionState({
       version:1,active:true,conversationId:state.current.id,current:compactConversationForSession(state.current),
       settings:state.settings,apiKeyConfigured:!!state.apiKeyConfigured,attachments:state.attachments,modules:state.modules,
-      draftText:activeSessionDraftText,draftIds:activeSessionDraftIds,streamText,
+      draftText:activeSessionDraftText,draftIds:activeSessionDraftIds,streamText,detachedCallId:activeDetachedCallId||"",
       liveTraceEntries:compactLiveTraceForSession(liveTraceEntries),liveTraceStartedAt,liveTraceFinishedAt,traceState:traceState.textContent||"Running"
     });
   }catch(ignore){}
@@ -252,7 +275,7 @@ function restoreActivePanelSession(){
   if(!panelSessionSupported())return false;
   let saved=null;try{saved=window.remotehand.getSessionState()}catch(ignore){return false}
   if(!saved||saved.version!==1||saved.active!==true||!saved.current||!saved.conversationId)return false;
-  restoredActiveTurn=true;state.bootstrapped=true;state.apiKeyConfigured=!!saved.apiKeyConfigured;state.settings=saved.settings||state.settings;state.current=saved.current;state.conversations=[{id:saved.current.id,title:saved.current.title||"Active chat",updatedAt:saved.current.updatedAt||Date.now()}];state.attachments=Array.isArray(saved.attachments)?saved.attachments:[];state.modules=Array.isArray(saved.modules)?saved.modules:[];state.pendingAttachmentIds=[];activeSessionDraftText=String(saved.draftText||"");activeSessionDraftIds=Array.isArray(saved.draftIds)?saved.draftIds:[];streamText=String(saved.streamText||"");
+  restoredActiveTurn=true;state.bootstrapped=true;state.apiKeyConfigured=!!saved.apiKeyConfigured;state.settings=saved.settings||state.settings;state.current=saved.current;state.conversations=[{id:saved.current.id,title:saved.current.title||"Active chat",updatedAt:saved.current.updatedAt||Date.now()}];state.attachments=Array.isArray(saved.attachments)?saved.attachments:[];state.modules=Array.isArray(saved.modules)?saved.modules:[];state.pendingAttachmentIds=[];activeSessionDraftText=String(saved.draftText||"");activeSessionDraftIds=Array.isArray(saved.draftIds)?saved.draftIds:[];streamText=String(saved.streamText||"");activeDetachedCallId=String(saved.detachedCallId||"");
   locked.hidden=true;firstRun.hidden=true;updateSidebar();updateTraceSidebar();renderPendingAttachments();renderList();renderMessages();renderHeader();renderModules();setTurnBusy(true);
   if(activeSessionDraftText){if(messages.querySelector(".empty"))messages.innerHTML="";addMessage("user",activeSessionDraftText,activeSessionDraftIds,false,true);addMessage("assistant",streamText,[],true,true)}
   liveTraceEntries=Array.isArray(saved.liveTraceEntries)?saved.liveTraceEntries:[];liveTraceStartedAt=Number(saved.liveTraceStartedAt)||Date.now();liveTraceFinishedAt=Number(saved.liveTraceFinishedAt)||0;traceLog.innerHTML="";if(liveTraceEntries.length)liveTraceEntries.forEach(renderLiveTraceEntry);else traceLog.innerHTML='<div class="trace-empty">Reconnected. Waiting for activity…</div>';renderLiveTraceStats(saved.traceState||"Running");if(liveTraceTimer!==null)clearInterval(liveTraceTimer);liveTraceTimer=setInterval(()=>renderLiveTraceStats(),250);
@@ -269,28 +292,32 @@ async function recoverRestoredTurn(finalState){
 }
 async function probeRestoredTurn(){
   if(!restoredActiveTurn||!state.current)return;
-  const id=state.current.id;
   try{
-    const result=await request("chat.status",{conversationId:id});
-    if(!restoredActiveTurn||!state.current||state.current.id!==id)return;
-    if(result&&result.active&&result.state==="deferred"){
-      setStatus(result.status||"Waiting for module continuation…");traceState.textContent="Waiting";saveActivePanelSession();
-      await resumeRestoredDeferred(result);return;
+    let result;
+    if(activeDetachedCallId&&detachedRequestSupported()){
+      result=await awaitDetachedCall(activeDetachedCallId);
+    }else{
+      const legacy=await request("chat.status",{conversationId:state.current.id});
+      if(legacy&&legacy.active&&legacy.state==="deferred")result=legacy;
+      else{await recoverRestoredTurn(traceState.textContent==="Error"?"Error":"Complete");return}
     }
-    await recoverRestoredTurn(traceState.textContent==="Error"?"Error":"Complete");
-  }catch(error){if(restoredActiveTurn)setStatus(String(error))}
-}
-async function resumeRestoredDeferred(payload){
-  if(!restoredActiveTurn||!state.current)return;
-  const action=await waitForDeferred(payload.retryAfterMs);
-  if(action==="cancel"||state.cancelRequested)return;
-  try{
-    setStatus("Resuming…");traceState.textContent="Running";
-    let result=await request("chat.resume",{conversationId:state.current.id});
-    result=await completeDeferredTurn(result);
-    if(result&&result.conversation){state.current=result.conversation;renderMessages();renderHeader();renderList();setStatus("");await refreshContextUsage()}
-  }catch(error){setStatus(String(error))}
-  finally{restoredActiveTurn=false;activeSessionDraftText="";activeSessionDraftIds=[];clearActivePanelSession();setTurnBusy(false)}
+    if(state.cancelRequested&&result&&result.deferred){
+      try{await request("chat.cancel",{conversationId:state.current.id})}catch(ignore){}
+      result=null;
+    }else if(result){
+      result=await completeDeferredTurn(result);
+    }
+    if(state.cancelRequested||!result){await recoverRestoredTurn("Stopped");return}
+    if(result.conversation){
+      state.current=result.conversation;renderMessages();renderHeader();renderList();setStatus("");await refreshContextUsage();
+    }else{
+      await recoverRestoredTurn(traceState.textContent==="Error"?"Error":"Complete");
+    }
+  }catch(error){
+    setStatus(String(error));
+  }finally{
+    restoredActiveTurn=false;activeDetachedCallId="";activeSessionDraftText="";activeSessionDraftIds=[];clearActivePanelSession();setTurnBusy(false);
+  }
 }
 function formatTokens(value){const n=Math.max(0,Number(value)||0);return Math.round(n).toLocaleString()}
 function selectedModelInfo(){return state.models.find(model=>model.id===state.settings.selectedModel)||null}
@@ -774,6 +801,11 @@ async function stopActiveTurn(){
   clearDeferredTimer();
   if(wake)wake("cancel");
   sendButton.disabled=true;
+  if(activeDetachedCallId){
+    setStatus("Stopping after the current provider operation…");
+    saveActivePanelSession();
+    return;
+  }
   setStatus("Stopping…");
   try{
     if(state.current)await request("chat.cancel",{conversationId:state.current.id});
@@ -788,7 +820,7 @@ async function completeDeferredTurn(result){
     const action=await waitForDeferred(current.retryAfterMs);
     if(action==="cancel"||state.cancelRequested)return null;
     setStatus("Resuming…");
-    current=await request("chat.resume",{conversationId:state.current.id});
+    current=await runTurnRequest("chat.resume",{conversationId:state.current.id});
   }
   return current;
 }
@@ -801,7 +833,7 @@ async function send(){
   try{
     clearLastErrorTrace();
     await ensureConversation();setTurnBusy(true);activeSessionDraftText=text;activeSessionDraftIds=draftIds;
-    const sendPromise=request("chat.send",{conversationId:state.current.id,text,attachmentIds:draftIds});
+    const sendPromise=runTurnRequest("chat.send",{conversationId:state.current.id,text,attachmentIds:draftIds});
     if(messages.querySelector(".empty"))messages.innerHTML="";
     addMessage("user",text,draftIds,false,true);streamText="";addMessage("assistant","",[],true,true);
     composer.value="";state.pendingAttachmentIds=[];renderPendingAttachments();resizeComposer();setStatus("");saveActivePanelSession();
@@ -827,7 +859,7 @@ async function send(){
       composer.value=draftText;state.pendingAttachmentIds=draftIds.filter(id=>attachmentById(id));renderPendingAttachments();resizeComposer();setStatus(errorMessage);
     }
   }finally{
-    clearDeferredTimer();state.cancelRequested=false;if(!restoredActiveTurn){activeSessionDraftText="";activeSessionDraftIds=[];clearActivePanelSession();setTurnBusy(false)}composer.focus();
+    clearDeferredTimer();state.cancelRequested=false;activeDetachedCallId="";if(!restoredActiveTurn){activeSessionDraftText="";activeSessionDraftIds=[];clearActivePanelSession();setTurnBusy(false)}composer.focus();
   }
 }
 function renderModules(){
@@ -909,11 +941,11 @@ window.remotehand.onEvent("marielle.module.activity",payload=>{
   else if(payload.state==="finished")setThinkingIndicator("Marielle is thinking");
   scrollBottom();
 });
-window.remotehand.onEvent("marielle.chat.done",payload=>{if(state.current&&payload&&payload.conversationId===state.current.id){if(streamNode)streamNode.classList.remove("streaming-caret");finishLiveTrace("Complete");saveActivePanelSession();if(restoredActiveTurn)void recoverRestoredTurn("Complete")}});
+window.remotehand.onEvent("marielle.chat.done",payload=>{if(state.current&&payload&&payload.conversationId===state.current.id){if(streamNode)streamNode.classList.remove("streaming-caret");finishLiveTrace("Complete");saveActivePanelSession()}});
 window.remotehand.onEvent("marielle.chat.deferred",payload=>{if(!state.sending||!state.current||!payload||payload.conversationId!==state.current.id)return;setStatus(payload.status||"Waiting for module continuation…");traceState.textContent="Waiting";if(streamNode&&!streamText)setThinkingIndicator(payload.status||"Waiting for module continuation");saveActivePanelSession()});
 window.remotehand.onEvent("marielle.chat.resumed",payload=>{if(!state.sending||!state.current||!payload||payload.conversationId!==state.current.id)return;setStatus("Resuming…");traceState.textContent="Running";if(streamNode&&!streamText)setThinkingIndicator("Marielle is thinking");saveActivePanelSession()});
-window.remotehand.onEvent("marielle.chat.cancelled",payload=>{if(state.current&&payload&&payload.conversationId===state.current.id){setStatus("Stopped.");finishLiveTrace("Stopped");saveActivePanelSession();if(restoredActiveTurn)void recoverRestoredTurn("Stopped")}});
-window.remotehand.onEvent("marielle.chat.error",payload=>{if(!state.sending)return;setStatus(payload&&payload.message?payload.message:"Marielle request failed.");finishLiveTrace("Error");if(payload&&Array.isArray(payload.debugTrace)&&payload.debugTrace.length)rememberLastErrorTrace(payload.debugTrace,payload.responseElapsedMs);saveActivePanelSession();if(restoredActiveTurn)void recoverRestoredTurn("Error")});
+window.remotehand.onEvent("marielle.chat.cancelled",payload=>{if(state.current&&payload&&payload.conversationId===state.current.id){setStatus("Stopped.");finishLiveTrace("Stopped");saveActivePanelSession()}});
+window.remotehand.onEvent("marielle.chat.error",payload=>{if(!state.sending)return;setStatus(payload&&payload.message?payload.message:"Marielle request failed.");finishLiveTrace("Error");if(payload&&Array.isArray(payload.debugTrace)&&payload.debugTrace.length)rememberLastErrorTrace(payload.debugTrace,payload.responseElapsedMs);saveActivePanelSession()});
 window.remotehand.onEvent("files.drop",async payload=>{if(state.sending||!payload||!Array.isArray(payload.paths))return;attachMenu.hidden=true;for(const path of payload.paths){if(state.pendingAttachmentIds.length>=5)break;try{setStatus("Adding dropped attachment…");await addDroppedPath(path)}catch(error){setStatus(String(error));return}}setStatus("")});
 window.remotehand.onEvent("vault.status",payload=>{if(payload&&payload.unlocked===false){stopSpeaking();previewCache.clear();closeImagePreview();state.bootstrapped=false;state.current=null;state.conversations=[];state.models=[];state.attachments=[];state.modules=[];state.pendingAttachmentIds=[];state.apiKeyConfigured=false;state.context={inputTokens:0,loading:false,available:true};renderContextUsage();messages.innerHTML="";chatList.innerHTML="";composer.value="";renderPendingAttachments();settingsModal.hidden=true;debugModal.hidden=true;attachmentsModal.hidden=true;firstRun.hidden=true;locked.hidden=false;lockStatus.textContent="Vault locked. Open it again to continue."}});
 
