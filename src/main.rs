@@ -23,6 +23,10 @@ const MAX_DEBUG_TRACE_ENTRY_BYTES: usize = 256 * 1024;
 const MAX_DEBUG_TRACE_PREVIEW_CHARS: usize = 48_000;
 const MAX_LIVE_TRACE_STORAGE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_UI_CONVERSATION_BYTES: usize = 8 * 1024 * 1024;
+const MAX_MODULE_FILE_PATH_CHARS: usize = 4_096;
+const MAX_MODULE_FILE_TEXT_CHARS: usize = 300_000;
+const MAX_MODULE_FILE_TOTAL_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_MODULE_FILE_LIST_ENTRIES: usize = 512;
 const GEMINI_API_KEY: &str = "providers/gemini/api-key";
 const SETTINGS_KEY: &str = "settings-v1";
 const MODULE_SETTINGS_KEY: &str = "modules-v1";
@@ -2273,6 +2277,249 @@ fn module_memory_job<R: Read, W: Write>(
     }
 }
 
+fn module_file_path(request: &Value) -> Result<PathBuf, String> {
+    let raw = request
+        .get("path")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    if raw.is_empty() || raw.chars().count() > MAX_MODULE_FILE_PATH_CHARS || raw.contains('\0') {
+        return Err("module file path is invalid".to_string());
+    }
+    Ok(PathBuf::from(raw))
+}
+
+fn require_module_file_permission(
+    module: &modules::InstalledModule,
+    permission: &str,
+) -> Result<(), String> {
+    if modules::has_permission(module, permission) {
+        Ok(())
+    } else {
+        Err(format!(
+            "module {} does not have {}",
+            module.manifest.id, permission
+        ))
+    }
+}
+
+fn module_file_job(
+    module: &modules::InstalledModule,
+    request: &Value,
+) -> Result<Value, String> {
+    let operation = request
+        .get("operation")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let path = module_file_path(request)?;
+
+    match operation {
+        "exists" => {
+            require_module_file_permission(module, "files.read")?;
+            match fs::metadata(&path) {
+                Ok(metadata) => {
+                    let file_type = if metadata.is_file() {
+                        "file"
+                    } else if metadata.is_dir() {
+                        "directory"
+                    } else {
+                        "other"
+                    };
+                    Ok(json!({
+                        "kind":"file",
+                        "operation":"exists",
+                        "path":path.to_string_lossy(),
+                        "exists":true,
+                        "fileType":file_type,
+                        "bytes":metadata.len()
+                    }))
+                }
+                Err(error) if error.kind() == ErrorKind::NotFound => Ok(json!({
+                    "kind":"file",
+                    "operation":"exists",
+                    "path":path.to_string_lossy(),
+                    "exists":false
+                })),
+                Err(error) => Err(format!("cannot inspect module file {}: {error}", path.display())),
+            }
+        }
+        "list" => {
+            require_module_file_permission(module, "files.read")?;
+            let mut entries = Vec::new();
+            let mut truncated = false;
+            for entry in fs::read_dir(&path)
+                .map_err(|error| format!("cannot list module file directory {}: {error}", path.display()))?
+            {
+                if entries.len() >= MAX_MODULE_FILE_LIST_ENTRIES {
+                    truncated = true;
+                    break;
+                }
+                let entry = entry.map_err(|error| format!("cannot read module directory entry: {error}"))?;
+                let metadata = entry
+                    .metadata()
+                    .map_err(|error| format!("cannot inspect module directory entry: {error}"))?;
+                let kind = if metadata.is_file() {
+                    "file"
+                } else if metadata.is_dir() {
+                    "directory"
+                } else {
+                    "other"
+                };
+                entries.push(json!({
+                    "name":entry.file_name().to_string_lossy(),
+                    "kind":kind,
+                    "bytes":metadata.len()
+                }));
+            }
+            Ok(json!({
+                "kind":"file",
+                "operation":"list",
+                "path":path.to_string_lossy(),
+                "entries":entries,
+                "truncated":truncated
+            }))
+        }
+        "read" => {
+            require_module_file_permission(module, "files.read")?;
+            let metadata = fs::metadata(&path)
+                .map_err(|error| format!("cannot inspect module file {}: {error}", path.display()))?;
+            if !metadata.is_file() {
+                return Err("module file read requires a regular file".to_string());
+            }
+            if metadata.len() > MAX_MODULE_FILE_TOTAL_BYTES {
+                return Err("module file exceeds the readable size limit".to_string());
+            }
+            let content = fs::read_to_string(&path)
+                .map_err(|error| format!("cannot read UTF-8 module file {}: {error}", path.display()))?;
+            if content.chars().count() > MAX_MODULE_FILE_TEXT_CHARS {
+                return Err("module file text exceeds the read contract".to_string());
+            }
+            Ok(json!({
+                "kind":"file",
+                "operation":"read",
+                "path":path.to_string_lossy(),
+                "content":content,
+                "bytes":metadata.len()
+            }))
+        }
+        "mkdir" => {
+            require_module_file_permission(module, "files.write")?;
+            fs::create_dir_all(&path)
+                .map_err(|error| format!("cannot create module directory {}: {error}", path.display()))?;
+            let metadata = fs::metadata(&path)
+                .map_err(|error| format!("cannot verify module directory {}: {error}", path.display()))?;
+            if !metadata.is_dir() {
+                return Err("module directory creation could not be verified".to_string());
+            }
+            Ok(json!({
+                "kind":"file",
+                "operation":"mkdir",
+                "path":path.to_string_lossy(),
+                "success":true,
+                "verified":true
+            }))
+        }
+        "write" | "append" => {
+            require_module_file_permission(module, "files.write")?;
+            let content = request.get("content").and_then(Value::as_str).unwrap_or("");
+            if content.chars().count() > MAX_MODULE_FILE_TEXT_CHARS {
+                return Err("module file content exceeds the write contract".to_string());
+            }
+            if let Some(parent) = path.parent() {
+                if !parent.as_os_str().is_empty() {
+                    fs::create_dir_all(parent).map_err(|error| {
+                        format!("cannot create module file parent {}: {error}", parent.display())
+                    })?;
+                }
+            }
+            if operation == "write" {
+                fs::write(&path, content.as_bytes())
+                    .map_err(|error| format!("cannot write module file {}: {error}", path.display()))?;
+            } else {
+                let existing = fs::metadata(&path).map(|value| value.len()).unwrap_or(0);
+                let final_len = existing.saturating_add(content.len() as u64);
+                if final_len > MAX_MODULE_FILE_TOTAL_BYTES {
+                    return Err("module file append would exceed the file size limit".to_string());
+                }
+                let mut file = OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&path)
+                    .map_err(|error| format!("cannot append module file {}: {error}", path.display()))?;
+                file.write_all(content.as_bytes())
+                    .map_err(|error| format!("cannot append module file {}: {error}", path.display()))?;
+                file.flush()
+                    .map_err(|error| format!("cannot flush module file {}: {error}", path.display()))?;
+            }
+            let metadata = fs::metadata(&path)
+                .map_err(|error| format!("cannot verify module file {}: {error}", path.display()))?;
+            if !metadata.is_file() || metadata.len() > MAX_MODULE_FILE_TOTAL_BYTES {
+                return Err("module file write verification failed".to_string());
+            }
+            Ok(json!({
+                "kind":"file",
+                "operation":operation,
+                "path":path.to_string_lossy(),
+                "success":true,
+                "verified":true,
+                "bytes":metadata.len()
+            }))
+        }
+        "patch" => {
+            require_module_file_permission(module, "files.read")?;
+            require_module_file_permission(module, "files.write")?;
+            let old = request.get("old").and_then(Value::as_str).unwrap_or("");
+            let new = request.get("new").and_then(Value::as_str).unwrap_or("");
+            let replace_all = request.get("all").and_then(Value::as_bool).unwrap_or(false);
+            if old.is_empty() {
+                return Err("module file patch requires non-empty old text".to_string());
+            }
+            if old.chars().count() > MAX_MODULE_FILE_TEXT_CHARS
+                || new.chars().count() > MAX_MODULE_FILE_TEXT_CHARS
+            {
+                return Err("module file patch text exceeds the patch contract".to_string());
+            }
+            let metadata = fs::metadata(&path)
+                .map_err(|error| format!("cannot inspect module file {}: {error}", path.display()))?;
+            if !metadata.is_file() || metadata.len() > MAX_MODULE_FILE_TOTAL_BYTES {
+                return Err("module file patch requires a bounded regular file".to_string());
+            }
+            let current = fs::read_to_string(&path)
+                .map_err(|error| format!("cannot read UTF-8 module file {}: {error}", path.display()))?;
+            let matches = current.matches(old).count();
+            if matches == 0 {
+                return Err("module file patch target text was not found".to_string());
+            }
+            let replacements = if replace_all { matches } else { 1 };
+            let updated = if replace_all {
+                current.replace(old, new)
+            } else {
+                current.replacen(old, new, 1)
+            };
+            if updated.len() as u64 > MAX_MODULE_FILE_TOTAL_BYTES {
+                return Err("module file patch would exceed the file size limit".to_string());
+            }
+            fs::write(&path, updated.as_bytes())
+                .map_err(|error| format!("cannot patch module file {}: {error}", path.display()))?;
+            let verify = fs::read_to_string(&path)
+                .map_err(|error| format!("cannot verify patched module file {}: {error}", path.display()))?;
+            if verify != updated {
+                return Err("module file patch verification failed".to_string());
+            }
+            Ok(json!({
+                "kind":"file",
+                "operation":"patch",
+                "path":path.to_string_lossy(),
+                "success":true,
+                "verified":true,
+                "replacements":replacements,
+                "bytes":updated.len()
+            }))
+        }
+        _ => Err("unsupported module file operation".to_string()),
+    }
+}
+
 fn execute_module_job<R: Read, W: Write>(
     reader: &mut R,
     writer: &mut W,
@@ -2315,6 +2562,7 @@ fn execute_module_job<R: Read, W: Write>(
             http_job(url)
         }
         "memory" => module_memory_job(reader, writer, next, module, request),
+        "file" => module_file_job(module, request),
         _ => Err("unsupported Marielle module job kind".to_string()),
     }
 }
@@ -2325,6 +2573,7 @@ fn module_activity_kind(request: Option<&Value>) -> &'static str {
         .and_then(Value::as_str)
     {
         Some("memory") => "memory",
+        Some("file") => "file",
         Some("shell") => "shell",
         Some("http") => "network",
         Some("date") | Some("time") => "local",
@@ -4155,6 +4404,7 @@ mod tests {
     #[test]
     fn module_activity_kind_uses_safe_host_labels() {
         assert_eq!(module_activity_kind(Some(&json!({"kind":"memory"}))), "memory");
+        assert_eq!(module_activity_kind(Some(&json!({"kind":"file"}))), "file");
         assert_eq!(module_activity_kind(Some(&json!({"kind":"shell"}))), "shell");
         assert_eq!(module_activity_kind(Some(&json!({"kind":"http"}))), "network");
         assert_eq!(module_activity_kind(Some(&json!({"kind":"date"}))), "local");
@@ -4191,6 +4441,104 @@ mod tests {
         assert_eq!(usage[0].activities[0].count, 2);
         assert_eq!(usage[0].activities[1].activity, "shell");
         assert_eq!(usage[0].activities[1].count, 1);
+    }
+
+    #[test]
+    fn module_file_jobs_write_read_patch_and_verify() {
+        let temp = std::env::temp_dir().join(format!(
+            "marielle-file-job-test-{}-{}",
+            std::process::id(),
+            now_ms()
+        ));
+        let file = temp.join("sample.txt");
+        let module = modules::InstalledModule {
+            manifest: modules::ModuleManifest {
+                id: "test".to_string(),
+                name: "Test".to_string(),
+                version: "0.1.0".to_string(),
+                api_version: modules::MODULE_API_VERSION,
+                min_marielle_version: "0.3.0".to_string(),
+                description: String::new(),
+                permissions: vec![
+                    "jobs.execute".to_string(),
+                    "files.read".to_string(),
+                    "files.write".to_string(),
+                ],
+                runtime: modules::ModuleRuntime {
+                    kind: "executable".to_string(),
+                    entrypoints: std::collections::HashMap::new(),
+                },
+            },
+            directory: PathBuf::new(),
+        };
+
+        let mkdir = module_file_job(
+            &module,
+            &json!({"operation":"mkdir","path":temp.to_string_lossy()}),
+        )
+        .unwrap();
+        assert_eq!(mkdir["verified"], true);
+
+        let write = module_file_job(
+            &module,
+            &json!({
+                "operation":"write",
+                "path":file.to_string_lossy(),
+                "content":"alpha\nbeta"
+            }),
+        )
+        .unwrap();
+        assert_eq!(write["verified"], true);
+
+        let read = module_file_job(
+            &module,
+            &json!({"operation":"read","path":file.to_string_lossy()}),
+        )
+        .unwrap();
+        assert_eq!(read["content"], "alpha\nbeta");
+
+        let patch = module_file_job(
+            &module,
+            &json!({
+                "operation":"patch",
+                "path":file.to_string_lossy(),
+                "old":"beta",
+                "new":"gamma"
+            }),
+        )
+        .unwrap();
+        assert_eq!(patch["verified"], true);
+        assert_eq!(patch["replacements"], 1);
+
+        let final_text = fs::read_to_string(&file).unwrap();
+        assert_eq!(final_text, "alpha\ngamma");
+        let _ = fs::remove_dir_all(&temp);
+    }
+
+    #[test]
+    fn module_file_jobs_require_explicit_permissions() {
+        let module = modules::InstalledModule {
+            manifest: modules::ModuleManifest {
+                id: "test".to_string(),
+                name: "Test".to_string(),
+                version: "0.1.0".to_string(),
+                api_version: modules::MODULE_API_VERSION,
+                min_marielle_version: "0.3.0".to_string(),
+                description: String::new(),
+                permissions: vec!["jobs.execute".to_string()],
+                runtime: modules::ModuleRuntime {
+                    kind: "executable".to_string(),
+                    entrypoints: std::collections::HashMap::new(),
+                },
+            },
+            directory: PathBuf::new(),
+        };
+        let error = module_file_job(
+            &module,
+            &json!({"operation":"read","path":"missing.txt"}),
+        )
+        .unwrap_err();
+        assert!(error.contains("files.read"));
     }
 
     #[test]
