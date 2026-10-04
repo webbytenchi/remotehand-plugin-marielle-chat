@@ -502,7 +502,6 @@ function liveTraceText(){
   const lines=["Marielle Live Trace","State: "+traceState.textContent,"Elapsed: "+traceElapsed.textContent,"Provider turns: "+traceProviderCount.textContent,"Module calls: "+traceModuleCount.textContent,"Jobs: "+traceJobCount.textContent,"Deferred waits: "+traceDeferredCount.textContent,""];
   liveTraceEntries.forEach((entry,index)=>{
     lines.push(String(index+1).padStart(2,"0")+"  "+traceOffset(entry.at)+"  "+entry.label+(entry.elapsedMs>0&&entry.state!=="waiting"?" · "+formatElapsed(entry.elapsedMs):"")+(entry.state?" · "+entry.state:""));
-    if(entry.detail!==undefined)lines.push("    detail: "+JSON.stringify(entry.detail));
   });
   return lines.join("\n");
 }
