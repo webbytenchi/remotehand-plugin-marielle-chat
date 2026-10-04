@@ -11,8 +11,9 @@ use std::thread;
 use std::time::Duration;
 use zip::ZipArchive;
 
-pub const MODULE_API_VERSION: u32 = 1;
-pub const HOST_VERSION: &str = "0.2.1";
+pub const MIN_MODULE_API_VERSION: u32 = 1;
+pub const MODULE_API_VERSION: u32 = 2;
+pub const HOST_VERSION: &str = "0.3.0";
 pub const MAX_MODULE_FRAME_BYTES: usize = 1024 * 1024;
 pub const MAX_MODULE_HOOK_TEXT_CHARS: usize = 400_000;
 
@@ -27,6 +28,8 @@ pub const KNOWN_PERMISSIONS: &[&str] = &[
     "messages.transform",
     "responses.intercept",
     "provider.continue",
+    "provider.errors.inspect",
+    "turn.defer",
     "jobs.execute",
     "memory.read",
     "memory.write",
@@ -169,10 +172,10 @@ pub fn validate_manifest(manifest: &ModuleManifest) -> Result<(), String> {
     if !valid_version(&manifest.version) {
         return Err("module version is invalid".to_string());
     }
-    if manifest.api_version != MODULE_API_VERSION {
+    if manifest.api_version < MIN_MODULE_API_VERSION || manifest.api_version > MODULE_API_VERSION {
         return Err(format!(
-            "module API mismatch: module requires {}, Marielle supports {}",
-            manifest.api_version, MODULE_API_VERSION
+            "module API mismatch: module requires {}, Marielle supports {} through {}",
+            manifest.api_version, MIN_MODULE_API_VERSION, MODULE_API_VERSION
         ));
     }
     let minimum = parse_release_version(&manifest.min_marielle_version)
@@ -564,6 +567,7 @@ pub fn call_module(
         .ok_or_else(|| "module IPC stdout is unavailable".to_string())?;
     let module_id = module.manifest.id.clone();
     let module_version = module.manifest.version.clone();
+    let module_api_version = module.manifest.api_version;
     let permissions = module.manifest.permissions.clone();
     let method_owned = method.to_string();
 
@@ -575,7 +579,7 @@ pub fn call_module(
                 .map_err(|error| format!("invalid module.hello: {error}"))?;
             if hello.message_type != "module.hello"
                 || hello.module_id != module_id
-                || hello.api_version != MODULE_API_VERSION
+                || hello.api_version != module_api_version
                 || hello.module_version != module_version
             {
                 return Err("module startup contract was rejected".to_string());
@@ -586,7 +590,7 @@ pub fn call_module(
                 &ModuleHostReady {
                     message_type: "host.ready",
                     module_id: &module_id,
-                    api_version: MODULE_API_VERSION,
+                    api_version: module_api_version,
                     granted_permissions: &permissions,
                 },
             )?;
@@ -696,7 +700,15 @@ mod tests {
     }
 
     #[test]
-    fn rejects_api_mismatch() {
+    fn accepts_legacy_api_one_manifest() {
+        let mut value = manifest();
+        value.api_version = 1;
+        value.min_marielle_version = "0.2.0".to_string();
+        assert!(validate_manifest(&value).is_ok());
+    }
+
+    #[test]
+    fn rejects_future_api_version() {
         let mut value = manifest();
         value.api_version = MODULE_API_VERSION + 1;
         assert!(validate_manifest(&value).is_err());
