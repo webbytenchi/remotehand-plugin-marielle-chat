@@ -2812,6 +2812,36 @@ fn module_activity_label(module_id: &str, request: Option<&Value>) -> String {
         return module_activity_kind(request).to_string();
     }
 
+    // Prefer Chat2Hand's explicit, allowlisted trace metadata, while retaining
+    // the legacy kind/operation fallback for v0.2.2 and older module packages.
+    if let Some(label) = request
+        .and_then(|value| value.get("traceLabel"))
+        .and_then(Value::as_str)
+        .filter(|label| {
+            matches!(
+                *label,
+                "!job shell"
+                    | "!job date"
+                    | "!job time"
+                    | "!job file"
+                    | "!job file exists"
+                    | "!job file list"
+                    | "!job file read"
+                    | "!job file mkdir"
+                    | "!job file write"
+                    | "!job file append"
+                    | "!job file patch"
+                    | "!job memory"
+                    | "!job memory save"
+                    | "!job memory get"
+                    | "!job memory search"
+                    | "!job memory history"
+            )
+        })
+    {
+        return label.to_string();
+    }
+
     match request
         .and_then(|value| value.get("kind"))
         .and_then(Value::as_str)
@@ -4754,6 +4784,22 @@ mod tests {
 
     #[test]
     fn chat2hand_live_trace_labels_show_control_command_categories() {
+        assert_eq!(
+            module_activity_label("chat2hand", Some(&json!({
+                "kind":"file",
+                "operation":"write",
+                "traceLabel":"!job file read"
+            }))),
+            "!job file read"
+        );
+        assert_eq!(
+            module_activity_label("chat2hand", Some(&json!({
+                "kind":"shell",
+                "command":"hostname",
+                "traceLabel":"do-not-render-raw-module-label"
+            }))),
+            "!job shell"
+        );
         assert_eq!(
             module_activity_label("chat2hand", Some(&json!({"kind":"shell","command":"hostname"}))),
             "!job shell"
