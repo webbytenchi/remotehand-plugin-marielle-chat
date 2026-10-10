@@ -2822,8 +2822,13 @@ fn module_activity_label(module_id: &str, request: Option<&Value>) -> String {
                 .and_then(|value| value.get("operation"))
                 .and_then(Value::as_str);
             match operation {
-                Some("exists" | "list" | "read" | "mkdir" | "write" | "append" | "patch") => {
-                    format!("!job file {operation}")
+                Some(value)
+                    if matches!(
+                        value,
+                        "exists" | "list" | "read" | "mkdir" | "write" | "append" | "patch"
+                    ) =>
+                {
+                    format!("!job file {value}")
                 }
                 _ => "!job file".to_string(),
             }
@@ -2833,8 +2838,8 @@ fn module_activity_label(module_id: &str, request: Option<&Value>) -> String {
                 .and_then(|value| value.get("operation"))
                 .and_then(Value::as_str);
             match operation {
-                Some("save" | "get" | "search" | "history") => {
-                    format!("!job memory {operation}")
+                Some(value) if matches!(value, "save" | "get" | "search" | "history") => {
+                    format!("!job memory {value}")
                 }
                 _ => "!job memory".to_string(),
             }
