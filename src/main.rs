@@ -23,7 +23,9 @@ const MAX_DEBUG_TRACE_ENTRY_BYTES: usize = 256 * 1024;
 const MAX_DEBUG_TRACE_PREVIEW_CHARS: usize = 48_000;
 const MAX_LIVE_TRACE_STORAGE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_LIVE_TRACE_DETAIL_BYTES: usize = 256 * 1024;
-const MAX_UI_CONVERSATION_BYTES: usize = 8 * 1024 * 1024;
+// Keep headroom because chat.send returns both the conversation and assistantText,
+// duplicating the latest answer in the same PluginResponse frame.
+const MAX_UI_CONVERSATION_BYTES: usize = 6 * 1024 * 1024;
 const CONVERSATION_HISTORY_OMITTED_TEXT: &str =
     "Earlier conversation history was omitted to keep this conversation within the IPC size limit.";
 const MAX_MODULE_FILE_PATH_CHARS: usize = 4_096;
