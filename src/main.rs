@@ -22,7 +22,10 @@ const MAX_DEBUG_TRACE_STORAGE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_DEBUG_TRACE_ENTRY_BYTES: usize = 256 * 1024;
 const MAX_DEBUG_TRACE_PREVIEW_CHARS: usize = 48_000;
 const MAX_LIVE_TRACE_STORAGE_BYTES: usize = 2 * 1024 * 1024;
+const MAX_LIVE_TRACE_DETAIL_BYTES: usize = 256 * 1024;
 const MAX_UI_CONVERSATION_BYTES: usize = 8 * 1024 * 1024;
+const CONVERSATION_HISTORY_OMITTED_TEXT: &str =
+    "Earlier conversation history was omitted to keep this conversation within the IPC size limit.";
 const MAX_MODULE_FILE_PATH_CHARS: usize = 4_096;
 const MAX_MODULE_FILE_TEXT_CHARS: usize = 300_000;
 const MAX_MODULE_FILE_TOTAL_BYTES: u64 = 4 * 1024 * 1024;
@@ -477,12 +480,23 @@ fn trim_live_trace_details(trace: &mut Vec<Value>) {
     }
 }
 
+fn has_message_diagnostics(message: &Message) -> bool {
+    !message.module_usage.is_empty()
+        || message.response_elapsed_ms != 0
+        || !message.debug_trace.is_empty()
+        || !message.live_trace.is_empty()
+}
+
+fn strip_message_diagnostics_from_message(message: &mut Message) {
+    message.module_usage.clear();
+    message.response_elapsed_ms = 0;
+    message.debug_trace.clear();
+    message.live_trace.clear();
+}
+
 fn strip_message_diagnostics(conversation: &mut Conversation) {
     for message in &mut conversation.messages {
-        message.module_usage.clear();
-        message.response_elapsed_ms = 0;
-        message.debug_trace.clear();
-        message.live_trace.clear();
+        strip_message_diagnostics_from_message(message);
     }
 }
 
@@ -512,10 +526,44 @@ fn is_zero_u64(value: &u64) -> bool {
     *value == 0
 }
 
+fn oversized_frame_error(payload: &[u8]) -> String {
+    let value = serde_json::from_slice::<Value>(payload).ok();
+    let message_type = value
+        .as_ref()
+        .and_then(|value| value.get("type"))
+        .and_then(Value::as_str)
+        .unwrap_or("unknown");
+    let context = match (message_type, value.as_ref()) {
+        ("plugin.request", Some(value)) => value
+            .get("method")
+            .and_then(Value::as_str)
+            .map(|method| format!(" method={method}"))
+            .unwrap_or_default(),
+        ("plugin.event", Some(value)) => value
+            .get("event")
+            .and_then(Value::as_str)
+            .map(|event| format!(" event={event}"))
+            .unwrap_or_default(),
+        ("plugin.response", Some(value)) => value
+            .get("requestId")
+            .and_then(Value::as_u64)
+            .map(|request_id| format!(" requestId={request_id}"))
+            .unwrap_or_default(),
+        _ => String::new(),
+    };
+    format!(
+        "frame exceeds Marielle Chat Plugin API limit (type={message_type}{context}, bytes={}, limit={MAX_FRAME_BYTES})",
+        payload.len()
+    )
+}
+
 fn write_frame<W: Write, T: Serialize>(writer: &mut W, value: &T) -> Result<(), String> {
     let payload = serde_json::to_vec(value).map_err(|error| error.to_string())?;
-    if payload.is_empty() || payload.len() > MAX_FRAME_BYTES {
-        return Err("frame exceeds Marielle Chat Plugin API limit".to_string());
+    if payload.is_empty() {
+        return Err("serialized Marielle Chat Plugin API frame is empty".to_string());
+    }
+    if payload.len() > MAX_FRAME_BYTES {
+        return Err(oversized_frame_error(&payload));
     }
     writer
         .write_all(&(payload.len() as u32).to_le_bytes())
@@ -596,6 +644,23 @@ fn emit_event<W: Write>(writer: &mut W, event: &str, payload: Value) -> Result<(
     )
 }
 
+fn compact_live_trace_detail(detail: Value) -> Value {
+    let original_bytes = serialized_len(&detail);
+    if original_bytes <= MAX_LIVE_TRACE_DETAIL_BYTES {
+        return detail;
+    }
+    let preview = serde_json::to_string(&detail)
+        .unwrap_or_default()
+        .chars()
+        .take(MAX_DEBUG_TRACE_PREVIEW_CHARS)
+        .collect::<String>();
+    json!({
+        "truncated":true,
+        "originalBytes":original_bytes,
+        "preview":preview
+    })
+}
+
 fn emit_trace_entry<W: Write>(
     writer: &mut W,
     conversation_id: &str,
@@ -616,7 +681,7 @@ fn emit_trace_entry<W: Write>(
         "meta":meta
     });
     if let Some(detail) = detail {
-        payload["detail"] = detail;
+        payload["detail"] = compact_live_trace_detail(detail);
     }
     emit_event(writer, "marielle.trace.entry", payload.clone())?;
     Ok(payload)
@@ -1484,20 +1549,149 @@ fn load_conversation<R: Read, W: Write>(
     serde_json::from_str(&raw).map_err(|e| format!("conversation is invalid: {e}"))
 }
 
+fn conversation_document_set_frame_bytes(conversation: &Conversation) -> usize {
+    let raw = match serde_json::to_string(conversation) {
+        Ok(raw) => raw,
+        Err(_) => return usize::MAX,
+    };
+    serialized_len(&PluginHostRequest {
+        message_type: "plugin.request",
+        // Use the largest request id so this estimate is conservative.
+        request_id: u64::MAX,
+        method: "vault.document.set",
+        params: json!({
+            "key":conversation_key(&conversation.id),
+            "value":raw
+        }),
+    })
+}
+
+fn is_history_omission_message(message: &Message) -> bool {
+    message.role == "assistant" && message.text == CONVERSATION_HISTORY_OMITTED_TEXT
+}
+
+fn history_omission_message(created_at: u64) -> Message {
+    Message {
+        role: "assistant".to_string(),
+        text: CONVERSATION_HISTORY_OMITTED_TEXT.to_string(),
+        provider_text: None,
+        created_at,
+        attachment_ids: Vec::new(),
+        module_usage: Vec::new(),
+        response_elapsed_ms: 0,
+        debug_trace: Vec::new(),
+        live_trace: Vec::new(),
+    }
+}
+
+fn retain_recent_messages_to_fit<F>(
+    conversation: &mut Conversation,
+    max_bytes: usize,
+    measure: F,
+) -> Result<(), String>
+where
+    F: Fn(&Conversation) -> usize,
+{
+    if measure(conversation) <= max_bytes {
+        return Ok(());
+    }
+
+    let had_omission_marker = conversation
+        .messages
+        .first()
+        .map(is_history_omission_message)
+        .unwrap_or(false);
+    let source = if had_omission_marker {
+        conversation.messages.iter().skip(1).cloned().collect::<Vec<_>>()
+    } else {
+        conversation.messages.clone()
+    };
+    if source.is_empty() {
+        return Err("conversation cannot fit within the IPC limit without a latest message".to_string());
+    }
+
+    // Binary-search for the longest recent suffix that fits, rather than
+    // repeatedly serializing an ever-growing conversation one message at a time.
+    let mut low = 0usize;
+    let mut high = source.len() - 1;
+    let mut best: Option<Conversation> = None;
+    while low <= high {
+        let middle = low + (high - low) / 2;
+        let mut candidate = conversation.clone();
+        candidate.messages = source[middle..].to_vec();
+        if had_omission_marker || middle > 0 {
+            candidate.messages
+                .insert(0, history_omission_message(candidate.created_at));
+        }
+        if measure(&candidate) <= max_bytes {
+            best = Some(candidate);
+            if middle == 0 {
+                break;
+            }
+            high = middle - 1;
+        } else {
+            low = middle + 1;
+        }
+    }
+
+    if let Some(candidate) = best {
+        *conversation = candidate;
+        Ok(())
+    } else {
+        Err("the latest conversation message exceeds the Marielle Chat IPC size limit".to_string())
+    }
+}
+
+fn compact_conversation_for_storage(
+    conversation: &Conversation,
+) -> Result<Conversation, String> {
+    let mut compact = conversation.clone();
+    if conversation_document_set_frame_bytes(&compact) > MAX_FRAME_BYTES {
+        // Older diagnostic traces are expendable before chat text is removed.
+        for index in 0..compact.messages.len() {
+            if !has_message_diagnostics(&compact.messages[index]) {
+                continue;
+            }
+            strip_message_diagnostics_from_message(&mut compact.messages[index]);
+            if conversation_document_set_frame_bytes(&compact) <= MAX_FRAME_BYTES {
+                break;
+            }
+        }
+        if conversation_document_set_frame_bytes(&compact) > MAX_FRAME_BYTES {
+            if let Some(latest) = compact.messages.last_mut() {
+                strip_message_diagnostics_from_message(latest);
+            }
+        }
+        if conversation_document_set_frame_bytes(&compact) > MAX_FRAME_BYTES {
+            retain_recent_messages_to_fit(
+                &mut compact,
+                MAX_FRAME_BYTES,
+                conversation_document_set_frame_bytes,
+            )?;
+        }
+    }
+    if conversation_document_set_frame_bytes(&compact) > MAX_FRAME_BYTES {
+        return Err("conversation could not be compacted within the Marielle Chat IPC frame limit".to_string());
+    }
+    Ok(compact)
+}
+
 fn save_conversation<R: Read, W: Write>(
     reader: &mut R,
     writer: &mut W,
     next: &mut u64,
     conversation: &Conversation,
-) -> Result<(), String> {
-    let raw = serde_json::to_string(conversation).map_err(|e| e.to_string())?;
+) -> Result<Conversation, String> {
+    let stored = compact_conversation_for_storage(conversation)?;
+    let raw = serde_json::to_string(&stored).map_err(|e| e.to_string())?;
     set_document(
         reader,
         writer,
         next,
-        &conversation_key(&conversation.id),
+        &conversation_key(&stored.id),
         &raw,
-    )
+    )?;
+    Ok(stored)
 }
 
 fn deferred_turn_key(id: &str) -> String {
@@ -1713,14 +1907,27 @@ fn conversation_for_ui(conversation: &Conversation) -> Result<Value, String> {
         message.provider_text = None;
     }
 
-    let mut index = 0usize;
-    while serialized_len(&compact) > MAX_UI_CONVERSATION_BYTES && index < compact.messages.len() {
-        let message = &mut compact.messages[index];
-        if !message.debug_trace.is_empty() || !message.live_trace.is_empty() {
-            message.debug_trace.clear();
-            message.live_trace.clear();
+    if serialized_len(&compact) > MAX_UI_CONVERSATION_BYTES {
+        for index in 0..compact.messages.len() {
+            if !has_message_diagnostics(&compact.messages[index]) {
+                continue;
+            }
+            strip_message_diagnostics_from_message(&mut compact.messages[index]);
+            if serialized_len(&compact) <= MAX_UI_CONVERSATION_BYTES {
+                break;
+            }
         }
-        index += 1;
+    }
+
+    if serialized_len(&compact) > MAX_UI_CONVERSATION_BYTES {
+        retain_recent_messages_to_fit(
+            &mut compact,
+            MAX_UI_CONVERSATION_BYTES,
+            serialized_len,
+        )?;
+    }
+    if serialized_len(&compact) > MAX_UI_CONVERSATION_BYTES {
+        return Err("conversation could not be compacted within the Marielle Chat UI size limit".to_string());
     }
 
     serde_json::to_value(compact).map_err(|e| e.to_string())
@@ -3657,7 +3864,7 @@ fn finish_turn<R: Read, W: Write>(
         live_trace: state.live_trace,
     });
     state.pending.updated_at = stamp;
-    save_conversation(reader, writer, next, &state.pending)?;
+    let saved_conversation = save_conversation(reader, writer, next, &state.pending)?;
     let _ = delete_deferred_turn(reader, writer, next, &state.pending.id);
     emit_event(
         writer,
@@ -3665,7 +3872,7 @@ fn finish_turn<R: Read, W: Write>(
         json!({"conversationId":state.pending.id}),
     )?;
     Ok(json!({
-        "conversation":conversation_for_ui(&state.pending)?,
+        "conversation":conversation_for_ui(&saved_conversation)?,
         "assistantText":answer,
         "deferred":false
     }))
@@ -4888,6 +5095,107 @@ mod tests {
         assert_eq!(value["messages"][1]["debugTrace"][0]["iteration"], 2);
         assert!(value["messages"][0].get("providerText").is_none());
         assert!(value["messages"][1].get("providerText").is_none());
+    }
+
+    #[test]
+    fn oversized_live_trace_detail_is_compacted_before_emission() {
+        let mut frame = Vec::new();
+        let entry = emit_trace_entry(
+            &mut frame,
+            "chat-test",
+            "provider",
+            "Provider turn",
+            "finished",
+            1,
+            json!({"provider":"gemini"}),
+            Some(json!({"input":"x".repeat(MAX_LIVE_TRACE_DETAIL_BYTES * 4)})),
+        )
+        .expect("emit compact trace entry");
+
+        assert_eq!(entry["detail"]["truncated"], true);
+        assert!(entry["detail"]["originalBytes"].as_u64().unwrap_or_default()
+            > MAX_LIVE_TRACE_DETAIL_BYTES as u64);
+        assert!(serialized_len(&entry) < MAX_LIVE_TRACE_DETAIL_BYTES);
+        let frame_length = u32::from_le_bytes(frame[0..4].try_into().unwrap()) as usize;
+        assert_eq!(frame_length, frame.len() - 4);
+        assert!(frame_length < MAX_LIVE_TRACE_DETAIL_BYTES);
+    }
+
+    #[test]
+    fn conversation_for_ui_bounds_text_heavy_history_and_preserves_latest() {
+        let messages = (0..50)
+            .map(|index| Message {
+                role: if index % 2 == 0 { "user" } else { "assistant" }.to_string(),
+                text: if index == 49 {
+                    "latest message remains visible".to_string()
+                } else {
+                    "x".repeat(MAX_MESSAGE_CHARS)
+                },
+                provider_text: Some("hidden provider text".to_string()),
+                created_at: index as u64 + 1,
+                attachment_ids: Vec::new(),
+                module_usage: Vec::new(),
+                response_elapsed_ms: 0,
+                debug_trace: Vec::new(),
+                live_trace: Vec::new(),
+            })
+            .collect();
+        let conversation = Conversation {
+            version: 1,
+            id: "chat-large-ui".to_string(),
+            title: "Large UI conversation".to_string(),
+            created_at: 1,
+            updated_at: 50,
+            messages,
+        };
+
+        let value = conversation_for_ui(&conversation).expect("compact text-heavy conversation");
+        assert!(serialized_len(&value) <= MAX_UI_CONVERSATION_BYTES);
+        assert_eq!(
+            value["messages"].as_array().unwrap().last().unwrap()["text"],
+            "latest message remains visible"
+        );
+        assert_eq!(value["messages"][0]["text"], CONVERSATION_HISTORY_OMITTED_TEXT);
+        assert!(value["messages"].as_array().unwrap().len() < conversation.messages.len());
+        assert!(value["messages"].as_array().unwrap().iter().all(|message| {
+            message.get("providerText").is_none()
+        }));
+    }
+
+    #[test]
+    fn oversized_conversation_save_request_is_compacted_and_preserves_latest() {
+        let messages = (0..32)
+            .map(|index| Message {
+                role: if index % 2 == 0 { "user" } else { "assistant" }.to_string(),
+                text: if index == 31 {
+                    "latest message remains".to_string()
+                } else {
+                    r#"""#.repeat(MAX_MESSAGE_CHARS)
+                },
+                provider_text: None,
+                created_at: index as u64 + 1,
+                attachment_ids: Vec::new(),
+                module_usage: Vec::new(),
+                response_elapsed_ms: 0,
+                debug_trace: Vec::new(),
+                live_trace: Vec::new(),
+            })
+            .collect();
+        let conversation = Conversation {
+            version: 1,
+            id: "chat-large-storage".to_string(),
+            title: "Large storage conversation".to_string(),
+            created_at: 1,
+            updated_at: 32,
+            messages,
+        };
+
+        assert!(conversation_document_set_frame_bytes(&conversation) > MAX_FRAME_BYTES);
+        let stored = compact_conversation_for_storage(&conversation)
+            .expect("compact conversation for Vault request");
+        assert!(conversation_document_set_frame_bytes(&stored) <= MAX_FRAME_BYTES);
+        assert_eq!(stored.messages.last().unwrap().text, "latest message remains");
+        assert!(stored.messages.iter().any(is_history_omission_message));
     }
 
     #[test]
