@@ -1867,48 +1867,117 @@ struct ModuleMemoryHistoryEntry {
 }
 
 fn read_limited<R: Read>(mut reader: R, limit: usize) -> Result<(Vec<u8>, bool), String> {
-    let mut bytes = Vec::new();
-    reader
-        .by_ref()
-        .take((limit + 1) as u64)
-        .read_to_end(&mut bytes)
-        .map_err(|error| error.to_string())?;
-    let truncated = bytes.len() > limit;
-    if truncated {
-        bytes.truncate(limit);
+    let mut bytes = Vec::with_capacity(limit.min(64 * 1024));
+    let mut buffer = [0u8; 8 * 1024];
+    let mut truncated = false;
+
+    // Keep draining after the retention limit. Stopping early can fill a
+    // child's stdout/stderr pipe and block an otherwise healthy shell job.
+    loop {
+        let count = match reader.read(&mut buffer) {
+            Ok(count) => count,
+            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error.to_string()),
+        };
+        if count == 0 {
+            break;
+        }
+
+        let available = limit.saturating_sub(bytes.len());
+        let retained = available.min(count);
+        bytes.extend_from_slice(&buffer[..retained]);
+        if retained < count {
+            truncated = true;
+        }
     }
+
     Ok((bytes, truncated))
 }
 
 const MAX_MODULE_SHELL_COMMAND_CHARS: usize = 64_000;
 
+fn terminate_shell_process_tree(child: &mut std::process::Child) {
+    #[cfg(windows)]
+    {
+        let pid = child.id().to_string();
+        let terminated = Command::new("taskkill.exe")
+            .args(["/PID", pid.as_str(), "/T", "/F"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false);
+        if !terminated {
+            let _ = child.kill();
+        }
+    }
+
+    #[cfg(unix)]
+    {
+        // shell_job_with_timeout starts the shell in a private process group,
+        // so descendants are stopped too and cannot keep the output pipes open.
+        let process_group = format!("-{}", child.id());
+        let terminated = Command::new("kill")
+            .args(["-KILL", process_group.as_str()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|status| status.success())
+            .unwrap_or(false);
+        if !terminated {
+            let _ = child.kill();
+        }
+    }
+
+    #[cfg(not(any(windows, unix)))]
+    {
+        let _ = child.kill();
+    }
+}
+
 fn shell_job(command: &str) -> Result<Value, String> {
+    shell_job_with_timeout(command, Duration::from_secs(30))
+}
+
+fn shell_job_with_timeout(command: &str, timeout: Duration) -> Result<Value, String> {
     let command = command.trim();
     if command.is_empty() || command.chars().count() > MAX_MODULE_SHELL_COMMAND_CHARS {
         return Err("module shell command is empty or too long".to_string());
     }
 
     #[cfg(windows)]
-    let mut child = Command::new("powershell.exe")
-        .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command])
+    let mut shell_command = Command::new("powershell.exe");
+    #[cfg(windows)]
+    shell_command.args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command]);
+
+    #[cfg(not(windows))]
+    let mut shell_command = Command::new("/bin/sh");
+    #[cfg(not(windows))]
+    shell_command.args(["-c", command]);
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        shell_command.process_group(0);
+    }
+
+    let mut child = shell_command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|error| format!("cannot start PowerShell job: {error}"))?;
+        .map_err(|error| {
+            #[cfg(windows)]
+            let shell = "PowerShell";
+            #[cfg(not(windows))]
+            let shell = "shell";
+            format!("cannot start {shell} job: {error}")
+        })?;
 
     #[cfg(windows)]
     let (shell_name, platform_name) = ("powershell.exe", "windows");
-
-    #[cfg(not(windows))]
-    let mut child = Command::new("/bin/sh")
-        .args(["-c", command])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| format!("cannot start shell job: {error}"))?;
-
     #[cfg(not(windows))]
     let (shell_name, platform_name) = ("/bin/sh", "unix");
 
@@ -1917,7 +1986,7 @@ fn shell_job(command: &str) -> Result<Value, String> {
     let out_thread = thread::spawn(move || read_limited(stdout, MAX_JOB_OUTPUT_BYTES));
     let err_thread = thread::spawn(move || read_limited(stderr, MAX_JOB_OUTPUT_BYTES));
 
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = Instant::now() + timeout;
     let status = loop {
         if let Some(status) = child
             .try_wait()
@@ -1926,11 +1995,28 @@ fn shell_job(command: &str) -> Result<Value, String> {
             break status;
         }
         if Instant::now() >= deadline {
-            let _ = child.kill();
+            terminate_shell_process_tree(&mut child);
             let _ = child.wait();
-            let _ = out_thread.join();
-            let _ = err_thread.join();
-            return Err("module shell job exceeded the 30 second timeout".to_string());
+            let (stdout, stdout_truncated) = match out_thread.join() {
+                Ok(Ok(output)) => output,
+                _ => (Vec::new(), false),
+            };
+            let (stderr, stderr_truncated) = match err_thread.join() {
+                Ok(Ok(output)) => output,
+                _ => (Vec::new(), false),
+            };
+            let timeout_label = if timeout.subsec_nanos() == 0 {
+                format!("{} second", timeout.as_secs())
+            } else {
+                format!("{timeout:?}")
+            };
+            return Err(format!(
+                "module shell job exceeded the {timeout_label} timeout (stdout captured: {} bytes{}; stderr captured: {} bytes{})",
+                stdout.len(),
+                if stdout_truncated { ", truncated" } else { "" },
+                stderr.len(),
+                if stderr_truncated { ", truncated" } else { "" }
+            ));
         }
         thread::sleep(Duration::from_millis(50));
     };
@@ -2721,6 +2807,44 @@ fn module_activity_kind(request: Option<&Value>) -> &'static str {
     }
 }
 
+fn module_activity_label(module_id: &str, request: Option<&Value>) -> String {
+    if module_id != "chat2hand" {
+        return module_activity_kind(request).to_string();
+    }
+
+    match request
+        .and_then(|value| value.get("kind"))
+        .and_then(Value::as_str)
+    {
+        Some("shell") => "!job shell".to_string(),
+        Some("file") => {
+            let operation = request
+                .and_then(|value| value.get("operation"))
+                .and_then(Value::as_str);
+            match operation {
+                Some("exists" | "list" | "read" | "mkdir" | "write" | "append" | "patch") => {
+                    format!("!job file {operation}")
+                }
+                _ => "!job file".to_string(),
+            }
+        }
+        Some("memory") => {
+            let operation = request
+                .and_then(|value| value.get("operation"))
+                .and_then(Value::as_str);
+            match operation {
+                Some("save" | "get" | "search" | "history") => {
+                    format!("!job memory {operation}")
+                }
+                _ => "!job memory".to_string(),
+            }
+        }
+        Some("date") => "!job date".to_string(),
+        Some("time") => "!job time".to_string(),
+        _ => module_activity_kind(request).to_string(),
+    }
+}
+
 fn emit_module_activity<W: Write>(
     writer: &mut W,
     conversation_id: &str,
@@ -3477,6 +3601,10 @@ fn run_provider_turn<R: Read, W: Write>(
             &candidate,
         )? {
             let activity = module_activity_kind(intercept.job_request.as_ref());
+            let activity_label = module_activity_label(
+                &intercept.module.manifest.id,
+                intercept.job_request.as_ref(),
+            );
             let module_started = Instant::now();
             emit_module_activity(
                 writer,
@@ -3489,7 +3617,7 @@ fn run_provider_turn<R: Read, W: Write>(
                 writer,
                 &state.provider_conversation.id,
                 "module",
-                &format!("{} · {}", intercept.module.manifest.name, activity),
+                &format!("{} · {}", intercept.module.manifest.name, activity_label),
                 "started",
                 0,
                 json!({
@@ -3501,15 +3629,12 @@ fn run_provider_turn<R: Read, W: Write>(
                 None,
             )?);
             let mut job_result: Option<Value> = None;
+            let mut job_error: Option<String> = None;
             let mut job_elapsed_ms = 0u64;
             let continuation_result: Result<String, String> =
                 if let Some(text) = intercept.continuation_text.as_ref() {
                     Ok(text.clone())
-                } else {
-                    let request = intercept
-                        .job_request
-                        .as_ref()
-                        .ok_or_else(|| "module interception had no continuation".to_string())?;
+                } else if let Some(request) = intercept.job_request.as_ref() {
                     let job_started = Instant::now();
                     let result = execute_module_job(
                         reader,
@@ -3517,53 +3642,82 @@ fn run_provider_turn<R: Read, W: Write>(
                         next,
                         &intercept.module,
                         request,
-                    )?;
+                    );
                     job_elapsed_ms = job_started.elapsed().as_millis() as u64;
-                    let continuation =
-                        hidden_job_continuation(&intercept.module, request, &result)?;
-                    job_result = Some(result);
-                    Ok(continuation)
+                    match result {
+                        Ok(result) => {
+                            let continuation =
+                                hidden_job_continuation(&intercept.module, request, &result);
+                            job_result = Some(result);
+                            continuation.map_err(|error| {
+                                job_error = Some(error.clone());
+                                error
+                            })
+                        }
+                        Err(error) => {
+                            job_error = Some(error.clone());
+                            Err(error)
+                        }
+                    }
+                } else {
+                    let error = "module interception had no continuation".to_string();
+                    job_error = Some(error.clone());
+                    Err(error)
                 };
+
+            let module_elapsed_ms = intercept
+                .hook_elapsed_ms
+                .saturating_add(module_started.elapsed().as_millis() as u64);
+            let trace_state = if continuation_result.is_ok() {
+                "finished"
+            } else {
+                "error"
+            };
             let _ = emit_module_activity(
                 writer,
                 &state.provider_conversation.id,
                 &intercept.module,
                 activity,
-                "finished",
+                trace_state,
             );
-            let continuation = continuation_result?;
-            let module_elapsed_ms = intercept
-                .hook_elapsed_ms
-                .saturating_add(module_started.elapsed().as_millis() as u64);
             record_module_usage(
                 &mut state.module_usage,
                 &intercept.module,
                 activity,
                 module_elapsed_ms,
             );
+
+            let error_for_trace = job_error
+                .as_ref()
+                .map(|error| error.chars().take(1_000).collect::<String>());
+            let trace_detail = if debug_mode {
+                Some(json!({
+                    "providerControl":&candidate,
+                    "jobRequest":intercept.job_request.as_ref(),
+                    "jobResult":job_result.as_ref(),
+                    "hiddenContinuation":continuation_result.as_ref().ok(),
+                    "error":error_for_trace.as_ref()
+                }))
+            } else {
+                error_for_trace
+                    .as_ref()
+                    .map(|error| json!({"error":error}))
+            };
             state.live_trace.push(emit_trace_entry(
                 writer,
                 &state.provider_conversation.id,
                 "module",
-                &format!("{} · {}", intercept.module.manifest.name, activity),
-                "finished",
+                &format!("{} · {}", intercept.module.manifest.name, activity_label),
+                trace_state,
                 module_elapsed_ms,
                 json!({
                     "moduleId":intercept.module.manifest.id,
                     "moduleName":intercept.module.manifest.name,
                     "activity":activity,
-                    "iteration":iteration
+                    "iteration":iteration,
+                    "jobElapsedMs":job_elapsed_ms
                 }),
-                if debug_mode {
-                    Some(json!({
-                        "providerControl":&candidate,
-                        "jobRequest":intercept.job_request.as_ref(),
-                        "jobResult":job_result.as_ref(),
-                        "hiddenContinuation":&continuation
-                    }))
-                } else {
-                    None
-                },
+                trace_detail,
             )?);
             if debug_mode {
                 push_debug_trace(&mut state.debug_trace, json!({
@@ -3578,9 +3732,11 @@ fn run_provider_turn<R: Read, W: Write>(
                     "providerControl":candidate,
                     "jobRequest":intercept.job_request,
                     "jobResult":job_result,
-                    "hiddenContinuation":continuation
+                    "hiddenContinuation":continuation_result.as_ref().ok(),
+                    "error":error_for_trace.as_ref()
                 }));
             }
+            let continuation = continuation_result?;
             let hidden_stamp = now_ms();
             state.provider_conversation.messages.push(Message {
                 role: "assistant".to_string(),
@@ -4504,6 +4660,45 @@ mod tests {
     }
 
     #[test]
+    fn read_limited_retains_cap_but_drains_the_entire_stream() {
+        let input = b"0123456789";
+        let mut cursor = std::io::Cursor::new(input.to_vec());
+        let (bytes, truncated) = read_limited(&mut cursor, 4).expect("read bounded output");
+
+        assert_eq!(bytes, b"0123");
+        assert!(truncated);
+        assert_eq!(cursor.position(), input.len() as u64);
+    }
+
+    #[test]
+    fn shell_output_above_retention_limit_does_not_block_the_job() {
+        #[cfg(windows)]
+        let command = "$chunk = 'x' * 4096; for ($i = 0; $i -lt 128; $i++) { [Console]::Out.Write($chunk) }; [Console]::Out.Write('output-finished')";
+        #[cfg(not(windows))]
+        let command = "i=0; while [ \"$i\" -lt 128 ]; do printf '%4096s' x; i=$((i+1)); done; printf output-finished";
+
+        let result = shell_job_with_timeout(command, Duration::from_secs(5))
+            .expect("large-output command should not block when output is truncated");
+        assert_eq!(result["success"], true);
+        assert_eq!(result["stdoutTruncated"], true);
+        assert_eq!(result["stdout"].as_str().unwrap().len(), MAX_JOB_OUTPUT_BYTES);
+    }
+
+    #[test]
+    fn shell_timeout_reports_captured_output_sizes() {
+        #[cfg(windows)]
+        let command = "Write-Output 'before-timeout'; Start-Sleep -Seconds 5";
+        #[cfg(not(windows))]
+        let command = "printf 'before-timeout\\n'; sleep 5";
+
+        let error = shell_job_with_timeout(command, Duration::from_millis(100))
+            .expect_err("long command should time out");
+        assert!(error.contains("timeout"));
+        assert!(error.contains("stdout captured:"));
+        assert!(error.contains("stderr captured:"));
+    }
+
+    #[test]
     fn shell_result_contract_exposes_environment_fields() {
         let sample = json!({
             "kind":"shell",
@@ -4550,6 +4745,34 @@ mod tests {
         assert_eq!(module_activity_kind(Some(&json!({"kind":"date"}))), "local");
         assert_eq!(module_activity_kind(Some(&json!({"kind":"custom"}))), "module");
         assert_eq!(module_activity_kind(None), "module");
+    }
+
+    #[test]
+    fn chat2hand_live_trace_labels_show_control_command_categories() {
+        assert_eq!(
+            module_activity_label("chat2hand", Some(&json!({"kind":"shell","command":"hostname"}))),
+            "!job shell"
+        );
+        assert_eq!(
+            module_activity_label("chat2hand", Some(&json!({"kind":"file","operation":"read"}))),
+            "!job file read"
+        );
+        assert_eq!(
+            module_activity_label("chat2hand", Some(&json!({"kind":"file","operation":"write"}))),
+            "!job file write"
+        );
+        assert_eq!(
+            module_activity_label("chat2hand", Some(&json!({"kind":"memory","operation":"save"}))),
+            "!job memory save"
+        );
+        assert_eq!(
+            module_activity_label("another-module", Some(&json!({"kind":"shell","command":"hostname"}))),
+            "shell"
+        );
+        assert_eq!(
+            module_activity_label("chat2hand", Some(&json!({"kind":"file","operation":"unknown"}))),
+            "!job file"
+        );
     }
 
     #[test]
