@@ -5164,10 +5164,10 @@ mod tests {
 
     #[test]
     fn oversized_conversation_save_request_is_compacted_and_preserves_latest() {
-        let messages = (0..32)
+        let messages = (0..48)
             .map(|index| Message {
                 role: if index % 2 == 0 { "user" } else { "assistant" }.to_string(),
-                text: if index == 31 {
+                text: if index == 47 {
                     "latest message remains".to_string()
                 } else {
                     r#"""#.repeat(MAX_MESSAGE_CHARS)
@@ -5186,7 +5186,7 @@ mod tests {
             id: "chat-large-storage".to_string(),
             title: "Large storage conversation".to_string(),
             created_at: 1,
-            updated_at: 32,
+            updated_at: 48,
             messages,
         };
 
