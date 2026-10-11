@@ -6,7 +6,7 @@ Repository: `webbytenchi/remotehand-plugin-marielle-chat`
 
 ## Status
 
-**v0.3.0 is the current release target. It keeps RemoteHand Plugin API v1, advances Marielle Modules to API v2, and moves autonomous provider/module turns into the native backend so work can continue across panel renderer remounts.**
+**v0.3.1 is the next release candidate (pending validation), following v0.3.0’s Module API v2 and backend-owned turn engine. This patch addresses oversized IPC payloads, safer Chat2Hand Live Trace labels, and shell-job timeouts.**
 
 Marielle Modules remain permission-gated backend extensions. v0.3.0 adds deferred callbacks, provider-error inspection, native file jobs, live turn tracing, and backend-owned turn status without adding module-specific behavior to the public Marielle Chat core.
 

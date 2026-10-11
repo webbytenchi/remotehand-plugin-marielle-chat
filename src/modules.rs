@@ -13,7 +13,7 @@ use zip::ZipArchive;
 
 pub const MIN_MODULE_API_VERSION: u32 = 1;
 pub const MODULE_API_VERSION: u32 = 2;
-pub const HOST_VERSION: &str = "0.3.0";
+pub const HOST_VERSION: &str = "0.3.1";
 pub const MAX_MODULE_FRAME_BYTES: usize = 1024 * 1024;
 pub const MAX_MODULE_HOOK_TEXT_CHARS: usize = 400_000;
 

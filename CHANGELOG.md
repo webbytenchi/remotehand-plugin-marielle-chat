@@ -2,6 +2,19 @@
 
 All notable changes to RemoteHand Marielle Chat are documented here.
 
+## `0.3.1` - Unreleased
+
+### Fixed
+
+- Prevent outgoing IPC frame-size failures from oversized chat responses by reserving headroom for duplicated assistant text and compacting oversized conversation-save payloads.
+- Compact oversized Live Trace detail and make frame-size diagnostics identify message type, method/event, byte count, and configured limit without logging the payload.
+- Make Chat2Hand Live Trace show safe command-category labels from module-provided metadata, with an allowlisted fallback for older module versions.
+- Drain shell stdout/stderr beyond the retained-output cap to prevent pipe backpressure from stalling jobs; preserve the 30-second timeout and improve timeout diagnostics and process-tree termination.
+
+### Validation
+
+- Pending combined Windows build and real-stack acceptance testing.
+
 ## `0.3.0` - 2026-10-04
 
 ### Added
